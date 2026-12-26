@@ -30,6 +30,13 @@ router.post('/password', action(async (req, res) => {
   flash(res, '/account', 'notice', 'Password changed.');
 }, '/account'));
 
+// Called by public/js/pwa.js once the member taps Install / Not now on
+// the "Get the app" welcome screen (or opens the installed app).
+router.post('/app-offer-seen', async (req, res) => {
+  await db.prepare('UPDATE members SET app_offer_seen_at = now_text() WHERE id = ? AND app_offer_seen_at IS NULL').run(req.member.id);
+  res.status(204).end();
+});
+
 router.post('/mfa/start', action(async (req, res) => {
   if (req.member.mfa_enabled) throw new Error('Two-step verification is already on.');
   req.session.mfaSetup = mfa.generateSecret();

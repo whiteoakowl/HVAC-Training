@@ -345,3 +345,25 @@ details.card summary { cursor: pointer; }
 .pwa-banner .pwa-install { background: var(--brand); color: #fff; }
 .pwa-banner .pwa-close { background: transparent; color: var(--text-muted); }
 [data-pwa-install][hidden] { display: none !important; }
+
+/* "Get the app" welcome screen after first sign-in */
+.app-offer {
+  position: fixed; inset: 0; z-index: 1100;
+  display: flex; align-items: center; justify-content: center;
+  padding: 1rem; background: rgba(15, 30, 50, 0.55);
+}
+.app-offer[hidden] { display: none; }
+.app-offer-card {
+  width: 100%; max-width: 380px; text-align: center;
+  background: var(--card-bg); color: var(--text);
+  border-radius: 16px; padding: 1.75rem 1.5rem 1.25rem;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
+}
+.app-offer-card img { width: 72px; height: 72px; border-radius: 16px; }
+.app-offer-card h2 { margin: 0.75rem 0 0.5rem; font-size: 1.3rem; }
+.app-offer-card p { margin: 0 0 1rem; color: var(--text-muted); line-height: 1.45; }
+.app-offer-card .pwa-share { width: 1.1em; height: 1.1em; vertical-align: -0.2em; color: var(--brand); }
+.app-offer-card button { display: block; width: 100%; padding: 0.75rem; font-size: 1rem; font-weight: 600; border-radius: 10px; cursor: pointer; }
+.app-offer-card .app-offer-later { margin-top: 0.5rem; background: transparent; border: 0; color: var(--text-muted); }
+.app-offer-card .app-offer-hint { margin: 0.75rem 0 0; font-size: 0.8rem; }
+.app-offer-card [hidden] { display: none; }

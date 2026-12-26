@@ -33,6 +33,9 @@ async function loadSession(req, res, next) {
     res.locals.can = can;
     res.locals.homeHref = permissions.homeFor(can);
     res.locals.unreadNotifications = await unreadCount(member.id);
+    // "Get the app" welcome screen until they've answered it once (not
+    // while they still have to replace a temporary password).
+    res.locals.offerApp = !member.app_offer_seen_at && !member.must_change_password;
     next();
   } catch (err) {
     next(err);

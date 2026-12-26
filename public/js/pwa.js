@@ -10,8 +10,19 @@
     });
   }
 
+  // "Get the app" welcome screen (views/partials/portal-nav.ejs), present
+  // until the member answers it once; the server then stops rendering it.
+  function offerEl() { return document.getElementById('app-offer'); }
+  function markOfferSeen() {
+    try { fetch('/account/app-offer-seen', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
+  }
+
   var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-  if (standalone) return;
+  if (standalone) {
+    // Already using the installed app - no need to offer it again.
+    document.addEventListener('DOMContentLoaded', function () { if (offerEl()) markOfferSeen(); });
+    return;
+  }
 
   var ua = navigator.userAgent || '';
   var isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -58,8 +69,32 @@
     banner.querySelector('.pwa-close').addEventListener('click', function () { closeBanner(true); });
   }
 
+  var offer = null;
+  function closeOffer() {
+    if (!offer) return;
+    offer.hidden = true;
+    offer = null;
+    markOfferSeen();
+  }
+  // Returns true if the welcome screen was shown (instead of the banner).
+  function showOffer(mode) {
+    var el = offerEl();
+    if (!el || offer) return !!offer;
+    offer = el;
+    el.querySelector('.app-offer-ios').hidden = mode !== 'ios';
+    var installBtn = el.querySelector('.app-offer-install');
+    installBtn.hidden = mode === 'ios';
+    installBtn.addEventListener('click', function () { install(); });
+    el.querySelector('.app-offer-later').textContent = mode === 'ios' ? 'Got it' : 'Not now';
+    el.querySelector('.app-offer-later').addEventListener('click', closeOffer);
+    el.hidden = false;
+    installBtn.hidden ? el.querySelector('.app-offer-later').focus() : installBtn.focus();
+    return true;
+  }
+
   function install() {
     if (!deferred) return;
+    closeOffer();
     var prompt = deferred;
     deferred = null;
     prompt.prompt();
@@ -87,18 +122,19 @@
     e.preventDefault();
     deferred = e;
     setButtons(true);
-    if (!dismissedRecently()) showBanner('android');
+    if (!showOffer('android') && !dismissedRecently()) showBanner('android');
   });
   window.addEventListener('appinstalled', function () {
     deferred = null;
     setButtons(false);
     closeBanner(false);
+    closeOffer();
   });
 
   function ready() {
     if (isIOS) {
       setButtons(true);
-      if (!dismissedRecently()) showBanner('ios');
+      if (!showOffer('ios') && !dismissedRecently()) showBanner('ios');
     }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready);

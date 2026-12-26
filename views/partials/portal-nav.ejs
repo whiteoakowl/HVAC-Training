@@ -143,4 +143,18 @@ const activeHref = allHrefs
       window.addEventListener('pageshow', function () { setOpen(false); });
     })();
   </script>
+  <% if (locals.offerApp) { %>
+    <%# Shown by public/js/pwa.js only on a device that can install the app. %>
+    <div class="app-offer" id="app-offer" hidden role="dialog" aria-modal="true" aria-labelledby="app-offer-title">
+      <div class="app-offer-card">
+        <img src="/icons/icon-192.png" alt="" />
+        <h2 id="app-offer-title">Get the HVAC Pro app</h2>
+        <p>Add it to your home screen to open the portal with one tap, full screen, like any other app.</p>
+        <p class="app-offer-ios" hidden>In Safari, tap <b>Share</b> <svg class="pwa-share" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> at the bottom of the screen, then <b>Add to Home Screen</b>.</p>
+        <button type="button" class="primary-btn app-offer-install">Install app</button>
+        <button type="button" class="app-offer-later">Not now</button>
+        <p class="app-offer-hint">You can install it later from <b>Install app</b> in the menu.</p>
+      </div>
+    </div>
+  <% } %>
   <main class="app-main">

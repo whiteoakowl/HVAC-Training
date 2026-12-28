@@ -83,6 +83,7 @@ section('Admin', [
   { href: '/admin/settings', icon: 'gear', label: 'Company Settings', show: can('settings.manage') },
   { href: '/admin/audit', icon: 'shield', label: 'Audit & Automation', show: can('audit.view') },
   { href: '/admin/errors', icon: 'shield', label: 'Errors', show: can('settings.manage') },
+  { href: '/admin/backups', icon: 'shield', label: 'Backups', show: can('system.admin') },
   { href: '/admin/checklists', icon: 'clipboard', label: 'Job Checklists', show: can('checklists.manage') },
   { href: '/member-directory/settings', icon: 'gear', label: 'Directory Settings', show: can('directory.settings') },
 ]);

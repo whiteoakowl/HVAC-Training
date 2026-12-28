@@ -93,6 +93,75 @@ router.get('/errors', requirePermission('settings.manage'), async (req, res) => 
   res.render('admin-errors', { title: 'Errors', rows: await require('../utils/errors').recent(200) });
 });
 
+// ------------------------------------------------------------ backups
+// Owner only (system.admin). Shows the run history, starts a backup or a
+// practice restore by hand, and hands out short-lived download links for
+// the newest checked backup. The storage key never leaves the server.
+const backup = require('../utils/backup');
+const backupStore = require('../utils/backup-store');
+const OWNER = requirePermission('system.admin');
+const WEB_BUDGET_MS = 6000; // Netlify cuts page requests off at 10 seconds
+
+router.get('/backups', OWNER, async (req, res) => {
+  const origin = backupStore.publicOrigin();
+  if (origin) res.set('Content-Security-Policy', res.get('Content-Security-Policy').replace("connect-src 'self'", `connect-src 'self' ${origin}`));
+  const rows = await backup.history(60);
+  res.render('admin-backups', {
+    title: 'Backups',
+    rows,
+    used: await backup.storageUsed(),
+    leftOut: backup.leftOutSummary(),
+    storageReady: backupStore.configured() || !require('../utils/paths').IS_SERVERLESS,
+    reportReady: require('../utils/bcc-report').configured(),
+    active: rows.find((r) => ['running', 'checking'].includes(r.status)) || null,
+    newest: rows.find((r) => r.kind === 'backup' && r.status === 'passed' && !r.deleted_at) || null,
+  });
+});
+
+router.post('/backups/start', OWNER, action(async (req, res) => {
+  const { started } = await backup.startBackup('manual');
+  await audit.log(req, 'backup.start', 'backup', null, {});
+  await backup.tick({ budgetMs: WEB_BUDGET_MS, autoStart: false });
+  flash(res, '/admin/backups', 'notice', started ? 'Backup started. It keeps going by itself every few minutes; this page updates.' : 'A backup or practice restore is already running.');
+}, '/admin/backups'));
+
+router.post('/backups/restore-check', OWNER, action(async (req, res) => {
+  const { started } = await backup.startRestoreCheck('manual');
+  await audit.log(req, 'backup.restore_check', 'backup', null, {});
+  await backup.tick({ budgetMs: WEB_BUDGET_MS, autoStart: false });
+  flash(res, '/admin/backups', 'notice', started ? 'Practice restore started. It only uses practice tables; your real data is not touched.' : 'A backup or practice restore is already running.');
+}, '/admin/backups'));
+
+router.post('/backups/continue', OWNER, action(async (req, res) => {
+  await backup.tick({ budgetMs: WEB_BUDGET_MS, autoStart: false });
+  flash(res, '/admin/backups', 'notice', 'Worked on it for a few seconds.');
+}, '/admin/backups'));
+
+router.get('/backups/latest.json', OWNER, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const list = await backup.downloadList();
+    if (!list) return res.status(404).json({ error: 'There is no checked backup yet.' });
+    await audit.log(req, 'backup.download', 'backup', list.id, {});
+    res.json(list);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not make the download links. Try again in a minute.' });
+  }
+});
+
+// Local development only (no Supabase): serves a backup file to the owner.
+router.get('/backups/local-file', OWNER, async (req, res) => {
+  if (backupStore.configured()) return res.status(404).end();
+  try {
+    const store = backupStore.store();
+    res.set('Cache-Control', 'no-store');
+    res.type('application/octet-stream').send(await store.get(String(req.query.path || '')));
+  } catch (err) {
+    res.status(404).end();
+  }
+});
+
 router.post('/run-daily', requirePermission('audit.view'), requirePermission('settings.manage'), action(async (req, res) => {
   const r = await require('../utils/scheduler').runDaily({ force: true, origin: `manual by ${req.member.name}` });
   await audit.log(req, 'automation.daily_run', null, null, r.results);

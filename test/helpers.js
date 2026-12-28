@@ -16,6 +16,8 @@ const LIVE_SETTINGS = [
   'DATABASE_URL', 'SUPABASE_DB_URL', 'SUPABASE_DATABASE_URL', 'POSTGRES_URL',
   'SEED_PASSWORD', 'SEED_DEMO', 'COOKIE_SECURE', 'APP_TIMEZONE', 'APP_BASE_URL', 'URL',
   'RESEND_API_KEY', 'MAIL_FROM', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER',
+  // Backup storage and Command Center reports: tests use pretend servers.
+  'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'BCC_QUALITY_KEY_ID', 'BCC_QUALITY_SECRET', 'BCC_QUALITY_URL',
 ];
 function clearLiveSettings() {
   for (const name of LIVE_SETTINGS) delete process.env[name];

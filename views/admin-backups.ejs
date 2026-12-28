@@ -1,0 +1,67 @@
+<%- include('partials/page-start') %>
+<% if (active) { %><meta http-equiv="refresh" content="20" /><% } %>
+<%
+  function size(b) { b = Number(b) || 0; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' bytes'; }
+  function label(r) { return r.kind === 'backup' ? 'Backup' : 'Practice restore'; }
+  const FREE = 1024 * 1048576;
+%>
+<div class="page-header"><h1>Backups</h1>
+  <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+    <form method="POST" action="/admin/backups/start"><button type="submit"<%= active ? ' disabled' : '' %>>Back up now</button></form>
+    <form method="POST" action="/admin/backups/restore-check"><button type="submit" class="btn-secondary"<%= active || !newest ? ' disabled' : '' %>>Practice restore now</button></form>
+  </div>
+</div>
+<p class="hint">A backup runs by itself every night after 3 a.m., and a practice restore once a month. Each one is checked, and the result is sent to your Command Center.</p>
+
+<% if (!storageReady) { %><div class="alert alert-error">Backup storage isn't set up yet: add <strong>SUPABASE_URL</strong> and <strong>SUPABASE_SERVICE_ROLE_KEY</strong> in Netlify (Site configuration &rarr; Environment variables), then publish again.</div><% } %>
+<% if (!reportReady) { %><div class="alert">Results aren't being sent to your Command Center yet: add <strong>BCC_QUALITY_KEY_ID</strong> and <strong>BCC_QUALITY_SECRET</strong> in Netlify.</div><% } %>
+
+<% if (active) { %>
+<div class="card">
+  <strong><%= label(active) %> in progress</strong> &mdash; <%= active.status === 'checking' ? 'checking every file' : 'saving' %>, <%= Number(active.row_count).toLocaleString() %> rows so far. It continues every few minutes on its own; this page refreshes.
+  <% if (active.error) { %><p class="small"><%= active.error %></p><% } %>
+  <form method="POST" action="/admin/backups/continue" class="mt"><button type="submit" class="btn-secondary">Work on it now</button></form>
+</div>
+<% } %>
+
+<div class="card mt">
+  <h2>Keep your own copy</h2>
+  <% if (newest) { %>
+  <p>Newest checked backup: <strong><%= newest.backup_date %></strong> (<%= Number(newest.row_count).toLocaleString() %> rows, <%= size(newest.bytes) %>). Download it once a month and keep it somewhere other than Supabase, such as your computer or another cloud drive.</p>
+  <button type="button" id="download-backup" data-name="hvac-backup-<%= newest.backup_date %>.tar">Download newest backup</button>
+  <p class="small" id="download-status" aria-live="polite"></p>
+  <% } else { %><p class="empty">No checked backup yet.</p><% } %>
+</div>
+
+<div class="card mt">
+  <h2>Storage</h2>
+  <p><%= size(used.bytes) %> used by <%= used.copies %> kept backup<%= used.copies === 1 ? '' : 's' %>, out of the 1 GB in Supabase's free plan (<%= Math.round(used.bytes / FREE * 1000) / 10 %>%).
+  Kept: every backup from the last 30 days, plus the first of each month for a year; the newest good one is never removed.</p>
+  <% if (used.bytes > FREE * 0.8) { %><div class="alert alert-error">Backups are using over 80% of the free storage.</div><% } %>
+</div>
+
+<h2 class="mt">History</h2>
+<% if (!rows.length) { %><p class="empty">Nothing has run yet.</p><% } else { %>
+<table class="data-table">
+  <thead><tr><th>Started</th><th>What</th><th>Result</th><th>Tables checked</th><th>Rows</th><th>Size</th><th>Command Center</th></tr></thead>
+  <tbody><% rows.forEach(function(r) { var fails = r.failures ? JSON.parse(r.failures) : []; %><tr>
+    <td class="small"><%= fmt.dt(r.started_at) %><br /><span class="small"><%= r.started_by === 'manual' ? 'by hand' : 'scheduled' %></span></td>
+    <td><%= label(r) %><% if (r.deleted_at) { %><br /><span class="small">removed <%= fmt.d(r.deleted_at) %></span><% } %></td>
+    <td><span class="status status-<%= r.status === 'passed' ? 'completed' : r.status === 'failed' ? 'failed' : 'in_progress' %>"><%= r.status === 'passed' ? 'Passed' : r.status === 'failed' ? 'Failed' : r.status === 'checking' ? 'Checking' : 'Running' %></span>
+      <% if (fails.length) { %><div class="small" style="max-width:320px; overflow-wrap:anywhere;"><%= fails.slice(0, 5).join('; ') %><%= fails.length > 5 ? ' ...' : '' %></div><% } %>
+      <% if (r.status === 'failed' && r.error) { %><div class="small" style="max-width:320px; overflow-wrap:anywhere;"><%= r.error %></div><% } %></td>
+    <td><%= r.tables_passed %> passed<% if (r.tables_failed) { %>, <strong><%= r.tables_failed %> failed</strong><% } %></td>
+    <td><%= Number(r.row_count).toLocaleString() %></td>
+    <td><%= r.kind === 'backup' ? size(r.bytes) : '' %></td>
+    <td class="small"><%= r.report_status || '' %></td>
+  </tr><% }); %></tbody>
+</table>
+<% } %>
+
+<h2 class="mt">Left out of every backup</h2>
+<p class="hint">These are sign-in secrets and temporary codes. Leaving them out means a stolen backup can't be used to sign in. After a real restore, everyone would set a new password, and customer links to old estimates and invoices would need to be sent again.</p>
+<ul class="small"><% leftOut.forEach(function(l) { %><li><strong><%= l.what %></strong>: <%= l.why %></li><% }); %></ul>
+<p class="small">Not in the backups at all: your code (kept on GitHub) and your Netlify settings and keys.</p>
+
+<script src="<%= asset('/js/backup-download.js') %>" defer></script>
+<%- include('partials/page-end') %>

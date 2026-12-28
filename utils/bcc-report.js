@@ -1,0 +1,76 @@
+// Reports each backup and practice restore to the Business Command
+// Center as one signed request from the server. Only counts and table
+// names are sent - never rows, names, email addresses or keys.
+//
+// Settings (Netlify environment variables, secret):
+//   BCC_QUALITY_KEY_ID   sent as X-BCC-Key
+//   BCC_QUALITY_SECRET   HMAC-SHA256 key, used exactly as written
+// BCC_QUALITY_URL can point elsewhere (tests); the default is the real one.
+const crypto = require('crypto');
+
+const DEFAULT_URL = 'https://business-dashboard-2.netlify.app/api/v1/quality/report';
+const PATH = '/api/v1/quality/report';
+
+function version() {
+  try {
+    const v = require('../package.json').version;
+    return typeof v === 'string' && v ? v : '1.0.0';
+  } catch (err) {
+    return '1.0.0';
+  }
+}
+
+function configured() {
+  return Boolean(process.env.BCC_QUALITY_KEY_ID && process.env.BCC_QUALITY_SECRET);
+}
+
+// The exact body: these fields in this order, nothing else. "failures"
+// only when something failed: up to 25 short reasons.
+function body({ name, passed, failed, failures = [] }) {
+  const out = { version: version(), category: 'backup', name, passed: Math.max(0, passed | 0), failed: Math.max(0, failed | 0), skipped: 0 };
+  const list = failures.filter(Boolean).map((f) => String(f).slice(0, 200)).slice(0, 25);
+  if (out.failed > 0 && list.length) out.failures = list;
+  return JSON.stringify(out);
+}
+
+function sign(secret, timestamp, nonce, rawBody) {
+  const bodyHash = crypto.createHash('sha256').update(rawBody, 'utf8').digest('hex');
+  const text = ['v1', 'POST', PATH, timestamp, nonce, bodyHash].join('\n');
+  return 'v1=' + crypto.createHmac('sha256', secret).update(text, 'utf8').digest('hex');
+}
+
+// Sends the report, trying up to three times. Never throws: the result
+// says what happened, and a failed send never fails the backup itself.
+async function send(report, { attempts = 3, waitMs = 1500 } = {}) {
+  if (!configured()) return { ok: false, status: null, attempts: 0, message: 'not sent: BCC_QUALITY_KEY_ID / BCC_QUALITY_SECRET not set' };
+  const url = process.env.BCC_QUALITY_URL || DEFAULT_URL;
+  const raw = body(report);
+  let last = '';
+  for (let i = 1; i <= attempts; i++) {
+    // Fresh timestamp, nonce and signature on every attempt.
+    const timestamp = String(Date.now());
+    const nonce = crypto.randomBytes(24).toString('base64url');
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-BCC-Key': process.env.BCC_QUALITY_KEY_ID,
+          'X-BCC-Timestamp': timestamp,
+          'X-BCC-Nonce': nonce,
+          'X-BCC-Signature': sign(process.env.BCC_QUALITY_SECRET, timestamp, nonce, raw),
+        },
+        body: raw,
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.status === 202) return { ok: true, status: 202, attempts: i, message: 'accepted (202)' };
+      last = res.status === 401 ? '401: key, signature or clock is wrong' : `answered ${res.status}`;
+    } catch (err) {
+      last = `could not connect: ${err.message}`;
+    }
+    if (i < attempts) await new Promise((r) => setTimeout(r, waitMs * i));
+  }
+  return { ok: false, status: null, attempts, message: `not accepted after ${attempts} tries (${last})` };
+}
+
+module.exports = { send, body, sign, configured, PATH };

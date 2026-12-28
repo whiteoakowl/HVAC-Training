@@ -99,4 +99,36 @@ async function migratePostgres(pool) {
   return done;
 }
 
-module.exports = { migrateSqlite, migratePostgres, loadMigrations };
+// Supabase's own tools (Dashboard -> Database -> Migrations, the Supabase
+// CLI and health checks) look for applied migrations in
+// supabase_migrations.schema_migrations, not in our schema_migrations.
+// Record every migration this app has applied there too, with the SQL it
+// ran, so the database's change history shows up where Supabase looks.
+// Version is the migration's number (001, 002, ...), name the rest of its
+// id. A failure here is reported but never stops the app.
+async function recordForSupabase(pool) {
+  try {
+    await pool.query('CREATE SCHEMA IF NOT EXISTS supabase_migrations');
+    await pool.query('CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text PRIMARY KEY, statements text[], name text)');
+    const { rows } = await pool.query(
+      'SELECT s.id FROM schema_migrations s WHERE NOT EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations x WHERE x.version = split_part(s.id, \'_\', 1))'
+    );
+    if (!rows.length) return 0;
+    const byId = new Map(loadMigrations().map((m) => [m.id, m]));
+    for (const { id } of rows) {
+      const m = byId.get(id);
+      const statements = m ? [toPostgres(text(m.sql)), ...(m.postgres ? [text(m.postgres)] : [])] : [];
+      const cut = id.indexOf('_');
+      await pool.query(
+        'INSERT INTO supabase_migrations.schema_migrations (version, name, statements) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING',
+        [cut > 0 ? id.slice(0, cut) : id, cut > 0 ? id.slice(cut + 1) : id, statements]
+      );
+    }
+    return rows.length;
+  } catch (err) {
+    console.warn('Could not record migrations for Supabase:', err.message);
+    return 0;
+  }
+}
+
+module.exports = { migrateSqlite, migratePostgres, recordForSupabase, loadMigrations };

@@ -138,6 +138,19 @@ test('website form: bots and floods are turned away', async () => {
   assert.match(results[5], /Too many requests/);
 });
 
+test('applied migrations are also recorded where Supabase looks', { skip: !process.env.TEST_DATABASE_URL }, async () => {
+  const ours = await db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get();
+  const supa = await db.prepare("SELECT COUNT(*) AS n FROM supabase_migrations.schema_migrations WHERE version ~ '^[0-9]+$' AND array_length(statements, 1) > 0").get();
+  assert.ok(Number(ours.n) >= 11);
+  assert.strictEqual(Number(supa.n), Number(ours.n));
+});
+
+test('the password-reset page can be found by search engines; sign-in stays out', async () => {
+  const v = new Client(ctx.base);
+  assert.doesNotMatch((await v.get('/forgot')).text, /name="robots" content="noindex"/);
+  assert.match((await v.get('/login')).text, /name="robots" content="noindex"/);
+});
+
 // Last: it uses up this address's sign-in allowance.
 test('sign-in attempts are limited per network address', async () => {
   const v = new Client(ctx.base);

@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { Pool, types } = require('pg');
 const { postgresUrl } = require('./config');
-const { migratePostgres } = require('./migrate');
+const { migratePostgres, recordForSupabase } = require('./migrate');
 
 types.setTypeParser(20, (v) => parseInt(v, 10)); // int8 (COUNT(*), SUM)
 
@@ -84,6 +84,7 @@ async function initSchema() {
   `);
   await pool.query(schema);
   await migratePostgres(pool);
+  await recordForSupabase(pool);
   await lockDownDataApi();
 }
 

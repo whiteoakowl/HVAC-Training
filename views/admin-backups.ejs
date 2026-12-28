@@ -16,6 +16,7 @@
 <% if (!storageReady) { %><div class="alert alert-error">Backup storage isn't set up yet: add <strong>SUPABASE_URL</strong> and <strong>SUPABASE_SERVICE_ROLE_KEY</strong> in Netlify (Site configuration &rarr; Environment variables), then publish again.</div><% } %>
 <p class="small">Results are sent to: <strong><%= reportTarget %></strong><br />
   This server can read: <% Object.keys(reportSettings).forEach(function (n, i) { %><%= i ? ', ' : '' %><%= n %> <strong><%= reportSettings[n] ? 'yes' : 'no' %></strong><% }); %></p>
+<% reportUntidy.forEach(function (n) { %><div class="alert alert-error"><strong><%= n %></strong> has a space or line break at the start or end. In Netlify, edit it, remove the extra space, save, and publish again.</div><% }); %>
 <% if (!reportReady) { %><div class="alert">Results aren't being sent to your Command Center yet: add <strong>BCC_QUALITY_KEY_ID</strong> and <strong>BCC_QUALITY_SECRET</strong> in Netlify.</div><% } %>
 
 <% if (active) { %>

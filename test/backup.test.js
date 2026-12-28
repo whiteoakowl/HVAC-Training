@@ -429,3 +429,18 @@ test('a missing setting is named and recorded, never skipped silently', async ()
     process.env.BCC_QUALITY_SECRET = keep;
   }
 });
+
+test('a setting with a stray space or line break is pointed out (value never shown)', async () => {
+  const keep = process.env.BCC_QUALITY_SECRET;
+  process.env.BCC_QUALITY_SECRET = keep + '\n';
+  try {
+    const owner = new Client(ctx.base);
+    await owner.login('admin@hvactraining.test');
+    const page = (await owner.get('/admin/backups')).text;
+    assert.match(page, /<strong>BCC_QUALITY_SECRET<\/strong> has a space or line break/);
+    assert.ok(!page.includes(keep), 'value not shown');
+    assert.doesNotMatch(page, /<strong>BCC_QUALITY_KEY_ID<\/strong> has a space/);
+  } finally {
+    process.env.BCC_QUALITY_SECRET = keep;
+  }
+});

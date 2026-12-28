@@ -37,6 +37,13 @@ function configured() {
   return Object.values(readable()).every(Boolean);
 }
 
+// Settings with a space or line break at the start or end (a common
+// copy-and-paste slip). The secret is used exactly as written, so this
+// would change the signature; the owner is told, never the value.
+function untidy() {
+  return NAMES.filter((n) => process.env[n] && process.env[n] !== process.env[n].trim());
+}
+
 // The exact body: these fields in this order, nothing else. "failures"
 // only when something failed: up to 25 short reasons.
 function body({ name, passed, failed, failures = [] }) {
@@ -97,4 +104,4 @@ async function send(report, { attempts = 3, waitMs = 1500 } = {}) {
   return { ok: false, status: null, attempts, message };
 }
 
-module.exports = { send, body, sign, configured, readable, target, PATH };
+module.exports = { send, body, sign, configured, readable, untidy, target, PATH };

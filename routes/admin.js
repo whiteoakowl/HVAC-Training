@@ -115,6 +115,7 @@ router.get('/backups', OWNER, async (req, res) => {
     reportReady: require('../utils/bcc-report').configured(),
     reportTarget: require('../utils/bcc-report').target(),
     reportSettings: require('../utils/bcc-report').readable(),
+    reportUntidy: require('../utils/bcc-report').untidy(),
     active: rows.find((r) => ['running', 'checking'].includes(r.status)) || null,
     newest: rows.find((r) => r.kind === 'backup' && r.status === 'passed' && !r.deleted_at) || null,
   });

@@ -22,8 +22,8 @@ test('legacy SQLite database upgrades in place without data loss', { skip: Boole
   legacy.prepare("INSERT INTO notifications (member_id, type_key, title) VALUES (2, 'event_registration', 'Hi')").run();
   legacy.close();
 
+  require('./helpers').clearLiveSettings();
   process.env.DATA_DIR = dir;
-  delete process.env.DATABASE_URL;
   const db = require('../db');
   const members = await db.prepare('SELECT id, email, role, phone FROM members ORDER BY id').all();
   assert.deepStrictEqual(members.map((m) => [m.id, m.email, m.role]), [[1, 'old.admin@example.com', 'admin'], [2, 'old.student@example.com', 'student']]);

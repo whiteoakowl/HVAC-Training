@@ -6,17 +6,27 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+// Netlify runs the tests during the build, where every site setting is
+// present. Clear the ones that would change how the app behaves, so the
+// tests always run the same way and never reach the live site's data:
+// every database address db/config.js accepts, the live demo password
+// (SEED_PASSWORD), https-only cookies (the test server is plain http),
+// timezone, site address and the email/SMS keys.
+const LIVE_SETTINGS = [
+  'DATABASE_URL', 'SUPABASE_DB_URL', 'SUPABASE_DATABASE_URL', 'POSTGRES_URL',
+  'SEED_PASSWORD', 'SEED_DEMO', 'COOKIE_SECURE', 'APP_TIMEZONE', 'APP_BASE_URL', 'URL',
+  'RESEND_API_KEY', 'MAIL_FROM', 'TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM_NUMBER',
+];
+function clearLiveSettings() {
+  for (const name of LIVE_SETTINGS) delete process.env[name];
+}
+
 function setupEnv() {
-  // Never let tests reach a real database: clear every name db/config.js
-  // accepts (Netlify runs the tests during the build, where the live
-  // site's connection string is set).
-  for (const name of ['DATABASE_URL', 'SUPABASE_DB_URL', 'SUPABASE_DATABASE_URL', 'POSTGRES_URL']) delete process.env[name];
+  clearLiveSettings();
   if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hvac-test-'));
   process.env.UPLOADS_DIR = path.join(process.env.DATA_DIR, 'uploads');
   process.env.SESSION_SECRET = 'test-secret';
-  delete process.env.RESEND_API_KEY;
-  delete process.env.TWILIO_ACCOUNT_SID;
 }
 
 async function start({ demo = true } = {}) {
@@ -116,4 +126,4 @@ function idFrom(url, prefix) {
   return m ? parseInt(m[1], 10) : null;
 }
 
-module.exports = { start, Client, flashOf, idFrom };
+module.exports = { start, Client, flashOf, idFrom, clearLiveSettings };

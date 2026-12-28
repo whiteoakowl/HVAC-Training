@@ -20,8 +20,21 @@ function version() {
   }
 }
 
+// Where reports go (shown on the owner's Backups page; not secret).
+function target() {
+  return process.env.BCC_QUALITY_URL || DEFAULT_URL;
+}
+
+const NAMES = ['BCC_QUALITY_KEY_ID', 'BCC_QUALITY_SECRET'];
+
+// Whether this running server can read each setting (true/false only;
+// the values are never shown or logged).
+function readable() {
+  return Object.fromEntries(NAMES.map((n) => [n, Boolean((process.env[n] || '').trim())]));
+}
+
 function configured() {
-  return Boolean(process.env.BCC_QUALITY_KEY_ID && process.env.BCC_QUALITY_SECRET);
+  return Object.values(readable()).every(Boolean);
 }
 
 // The exact body: these fields in this order, nothing else. "failures"
@@ -42,8 +55,13 @@ function sign(secret, timestamp, nonce, rawBody) {
 // Sends the report, trying up to three times. Never throws: the result
 // says what happened, and a failed send never fails the backup itself.
 async function send(report, { attempts = 3, waitMs = 1500 } = {}) {
-  if (!configured()) return { ok: false, status: null, attempts: 0, message: 'not sent: BCC_QUALITY_KEY_ID / BCC_QUALITY_SECRET not set' };
-  const url = process.env.BCC_QUALITY_URL || DEFAULT_URL;
+  if (!configured()) {
+    const missing = Object.entries(readable()).filter(([, ok]) => !ok).map(([n]) => n);
+    const message = `not sent: this server cannot read ${missing.join(' and ')}`;
+    console.warn(`Command Center report ${message}`);
+    return { ok: false, status: null, attempts: 0, message };
+  }
+  const url = target();
   const raw = body(report);
   let last = '';
   for (let i = 1; i <= attempts; i++) {
@@ -63,14 +81,20 @@ async function send(report, { attempts = 3, waitMs = 1500 } = {}) {
         body: raw,
         signal: AbortSignal.timeout(8000),
       });
-      if (res.status === 202) return { ok: true, status: 202, attempts: i, message: 'accepted (202)' };
-      last = res.status === 401 ? '401: key, signature or clock is wrong' : `answered ${res.status}`;
+      // The Command Center's answer is recorded word for word (shortened),
+      // so the owner can see exactly what it said.
+      const answer = (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 300);
+      const said = `${res.status}${answer ? ` - answer: ${answer}` : ' - no answer text'}`;
+      if (res.status === 202) return { ok: true, status: 202, attempts: i, message: `accepted: ${said}` };
+      last = res.status === 401 ? `401: key, signature or clock is wrong - answer: ${answer || 'none'}` : `answered ${said}`;
     } catch (err) {
       last = `could not connect: ${err.message}`;
     }
     if (i < attempts) await new Promise((r) => setTimeout(r, waitMs * i));
   }
-  return { ok: false, status: null, attempts, message: `not accepted after ${attempts} tries (${last})` };
+  const message = `not accepted after ${attempts} tries (${last})`;
+  console.warn(`Command Center report ${message}`);
+  return { ok: false, status: null, attempts, message };
 }
 
-module.exports = { send, body, sign, configured, PATH };
+module.exports = { send, body, sign, configured, readable, target, PATH };

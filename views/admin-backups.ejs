@@ -14,6 +14,8 @@
 <p class="hint">A backup runs by itself every night after 3 a.m., and a practice restore once a month. Each one is checked, and the result is sent to your Command Center.</p>
 
 <% if (!storageReady) { %><div class="alert alert-error">Backup storage isn't set up yet: add <strong>SUPABASE_URL</strong> and <strong>SUPABASE_SERVICE_ROLE_KEY</strong> in Netlify (Site configuration &rarr; Environment variables), then publish again.</div><% } %>
+<p class="small">Results are sent to: <strong><%= reportTarget %></strong><br />
+  This server can read: <% Object.keys(reportSettings).forEach(function (n, i) { %><%= i ? ', ' : '' %><%= n %> <strong><%= reportSettings[n] ? 'yes' : 'no' %></strong><% }); %></p>
 <% if (!reportReady) { %><div class="alert">Results aren't being sent to your Command Center yet: add <strong>BCC_QUALITY_KEY_ID</strong> and <strong>BCC_QUALITY_SECRET</strong> in Netlify.</div><% } %>
 
 <% if (active) { %>

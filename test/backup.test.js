@@ -107,8 +107,9 @@ function bccServer() {
       h['x-bcc-signature'] === expected &&
       !got.some((g) => g.nonce === h['x-bcc-nonce']);
     got.push({ raw, body: JSON.parse(raw), valid, nonce: h['x-bcc-nonce'] });
-    res.writeHead(valid ? state.answer : 401);
-    res.end();
+    const status = valid ? state.answer : 401;
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(status === 202 ? JSON.stringify({ status: 'accepted', id: `rep_${got.length}` }) : JSON.stringify({ error: status === 401 ? 'invalid signature' : 'server error' }));
   });
   return { server, state };
 }
@@ -190,7 +191,7 @@ test('a good backup saves every table, checks every file and reports it', async 
   assert.strictEqual(sent.length, 1);
   assert.ok(sent[0].valid, 'signature, key, timestamp and nonce accepted');
   assert.strictEqual(sent[0].raw, JSON.stringify({ version: '1.0.0', category: 'backup', name: 'Daily backup', passed: run.table_count, failed: 0, skipped: 0 }));
-  assert.strictEqual((await db.prepare('SELECT report_status FROM backups WHERE id = ?').get(run.id)).report_status, 'accepted (202)');
+  assert.strictEqual((await db.prepare('SELECT report_status FROM backups WHERE id = ?').get(run.id)).report_status, `accepted: 202 - answer: {"status":"accepted","id":"rep_${bcc.state.got.length}"}`);
 });
 
 test('a practice restore loads every row into practice tables and leaves real data alone', async () => {
@@ -267,6 +268,8 @@ test('only the owner can see or download backups; storage refuses anyone without
   assert.strictEqual(page.status, 200);
   assert.match(page.text, /Download newest backup/);
   assert.match(page.text, /password_hash/, 'left-out list shown');
+  assert.match(page.text, /BCC_QUALITY_KEY_ID <strong>yes<\/strong>, BCC_QUALITY_SECRET <strong>yes<\/strong>/, 'each setting shown as readable');
+  assert.match(page.text, /Results are sent to: <strong>http:\/\/127\.0\.0\.1:\d+\/api\/v1\/quality\/report<\/strong>/, 'report address shown');
   assert.ok(!page.text.includes(KEY), 'key never in the page');
   assert.match(page.headers.get('content-security-policy'), new RegExp(`connect-src 'self' ${process.env.SUPABASE_URL.replace(/[.]/g, '\\.')}`));
   const list = JSON.parse((await owner.get('/admin/backups/latest.json')).text);
@@ -310,7 +313,7 @@ test('a wrong secret gets 401 from the Command Center and is recorded', async ()
   const res = await require('../utils/bcc-report').send({ name: 'Daily backup', passed: 1, failed: 0 }, { waitMs: 10 });
   process.env.BCC_QUALITY_SECRET = BCC_SECRET;
   assert.strictEqual(res.ok, false);
-  assert.match(res.message, /401: key, signature or clock is wrong/);
+  assert.match(res.message, /401: key, signature or clock is wrong - answer: \{"error":"invalid signature"\}/);
 });
 
 test('without storage settings the backup fails loudly and says why', async () => {
@@ -409,4 +412,20 @@ test('a step stopped part-way by the time limit is redone cleanly, and gives up 
   const done = await db.prepare('SELECT status, failures FROM backups WHERE id = ?').get(j2.id);
   assert.strictEqual(done.status, 'failed');
   assert.deepStrictEqual(JSON.parse(done.failures), ['stopped early: a step kept running out of time']);
+});
+
+test('a missing setting is named and recorded, never skipped silently', async () => {
+  const keep = process.env.BCC_QUALITY_SECRET;
+  delete process.env.BCC_QUALITY_SECRET;
+  try {
+    await backup.startBackup('manual');
+    const run = await runUntilDone();
+    assert.strictEqual(run.status, 'passed');
+    assert.strictEqual((await db.prepare('SELECT report_status FROM backups WHERE id = ?').get(run.id)).report_status, 'not sent: this server cannot read BCC_QUALITY_SECRET');
+    const owner = new Client(ctx.base);
+    await owner.login('admin@hvactraining.test');
+    assert.match((await owner.get('/admin/backups')).text, /BCC_QUALITY_SECRET <strong>no<\/strong>/);
+  } finally {
+    process.env.BCC_QUALITY_SECRET = keep;
+  }
 });

@@ -84,6 +84,22 @@ async function listTables() {
   return (await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()).map((r) => r.name);
 }
 
+// Postgres: every table's columns and primary key in two queries (one
+// per table took ~200 round trips to the database, too slow for a step).
+async function describeAllPg() {
+  const cols = await db
+    .prepare("SELECT table_name AS t, column_name AS name, CASE WHEN data_type IN ('USER-DEFINED', 'ARRAY') THEN udt_name ELSE data_type END AS type FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position")
+    .all();
+  const pks = await db
+    .prepare("SELECT c.relname AS t, a.attname AS name FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE n.nspname = 'public' AND i.indisprimary ORDER BY c.relname, array_position(i.indkey::int2[], a.attnum)")
+    .all();
+  const out = new Map();
+  const of = (t) => out.get(t) || out.set(t, { columns: [], pk: [] }).get(t);
+  for (const c of cols) of(c.t).columns.push({ name: c.name, type: c.type });
+  for (const p of pks) of(p.t).pk.push(p.name);
+  return out;
+}
+
 async function describe(table) {
   if (isPg()) {
     const cols = await db
@@ -105,12 +121,13 @@ async function describe(table) {
 async function plan() {
   const tables = [];
   const leftOut = [];
+  const all = isPg() ? await describeAllPg() : null;
   for (const name of await listTables()) {
     if (SKIP_TABLES[name]) {
       leftOut.push({ what: name, why: SKIP_TABLES[name] });
       continue;
     }
-    const { columns, pk } = await describe(name);
+    const { columns, pk } = all ? all.get(name) || { columns: [], pk: [] } : await describe(name);
     const kept = [];
     for (const c of columns) {
       const key = `${name}.${c.name}`;
@@ -465,8 +482,7 @@ async function afterRun(job) {
     }
   }
   const failures = job.failures ? JSON.parse(job.failures) : [];
-  const result = await bcc.send({ name: job.kind === 'backup' ? 'Daily backup' : 'Practice restore', passed: job.tables_passed, failed: job.tables_failed, failures });
-  await db.prepare('UPDATE backups SET report_status = ? WHERE id = ?').run(result.message, job.id);
+  await report(job);
   if (job.status === 'failed') {
     try {
       await require('./automation').notifyPermission(['system.admin'], 'system_error', {
@@ -478,6 +494,25 @@ async function afterRun(job) {
       console.warn('Backup alert:', err.message);
     }
   }
+}
+
+// Sends this run's real, recorded result to the Command Center and saves
+// the exact status code and answer next to the run.
+async function report(job) {
+  const failures = job.failures ? JSON.parse(job.failures) : [];
+  const result = await bcc.send({ name: job.kind === 'backup' ? 'Daily backup' : 'Practice restore', passed: job.tables_passed, failed: job.tables_failed, failures });
+  await db
+    .prepare('UPDATE backups SET report_status = ?, report_code = ?, report_answer = ?, report_at = ? WHERE id = ?')
+    .run(result.message, result.status || null, result.answer || null, now(), job.id);
+  return result;
+}
+
+// "Send report again": only for the newest backup that passed, and only
+// its own recorded result (tables checked and matched) is sent.
+async function resendNewest(id) {
+  const newest = await newestPassed();
+  if (!newest || newest.id !== Number(id)) throw new Error('Only the newest backup that passed can be sent again.');
+  return report(newest);
 }
 
 async function fail(job, st, message, publicReason) {
@@ -670,7 +705,7 @@ async function tick({ budgetMs = 20000, autoStart = true, maxSteps = Infinity } 
 
 // ---------------------------------------------------------- owner page
 async function history(limit = 60) {
-  return db.prepare(`SELECT id, kind, status, backup_date, started_by, source_backup_id, folder, started_at, finished_at, checked_at, table_count, row_count, bytes, tables_passed, tables_failed, error, failures, report_status, deleted_at FROM backups ORDER BY id DESC LIMIT ${Math.min(limit | 0 || 60, 500)}`).all();
+  return db.prepare(`SELECT id, kind, status, backup_date, started_by, source_backup_id, folder, started_at, finished_at, checked_at, table_count, row_count, bytes, tables_passed, tables_failed, error, failures, report_status, report_code, report_answer, report_at, deleted_at FROM backups ORDER BY id DESC LIMIT ${Math.min(limit | 0 || 60, 500)}`).all();
 }
 
 async function storageUsed() {
@@ -707,5 +742,6 @@ module.exports = {
   plan,
   checkFile,
   removeLeftoverPractice,
+  resendNewest,
   _internal: { encode, decode, lineOf, PRACTICE_SCHEMA },
 };

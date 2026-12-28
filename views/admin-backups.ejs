@@ -1,5 +1,4 @@
 <%- include('partials/page-start') %>
-<% if (active) { %><meta http-equiv="refresh" content="20" /><% } %>
 <%
   function size(b) { b = Number(b) || 0; return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b >= 1024 ? Math.round(b / 1024) + ' KB' : b + ' bytes'; }
   function label(r) { return r.kind === 'backup' ? 'Backup' : 'Practice restore'; }
@@ -16,13 +15,14 @@
 <% if (!storageReady) { %><div class="alert alert-error">Backup storage isn't set up yet: add <strong>SUPABASE_URL</strong> and <strong>SUPABASE_SERVICE_ROLE_KEY</strong> in Netlify (Site configuration &rarr; Environment variables), then publish again.</div><% } %>
 <p class="small">Results are sent to: <strong><%= reportTarget %></strong><br />
   This server can read: <% Object.keys(reportSettings).forEach(function (n, i) { %><%= i ? ', ' : '' %><%= n %> <strong><%= reportSettings[n] ? 'yes' : 'no' %></strong><% }); %></p>
-<% reportUntidy.forEach(function (n) { %><div class="alert alert-error"><strong><%= n %></strong> has a space or line break at the start or end. In Netlify, edit it, remove the extra space, save, and publish again.</div><% }); %>
+<% reportUntidy.forEach(function (n) { %><div class="alert"><strong><%= n %></strong> has a space or line break at the start or end in Netlify. The app ignores it, but you may want to tidy the setting.</div><% }); %>
 <% if (!reportReady) { %><div class="alert">Results aren't being sent to your Command Center yet: add <strong>BCC_QUALITY_KEY_ID</strong> and <strong>BCC_QUALITY_SECRET</strong> in Netlify.</div><% } %>
 
 <% if (active) { %>
-<div class="card">
-  <strong><%= label(active) %> in progress</strong> &mdash; <%= active.status === 'checking' ? 'checking every file' : 'saving' %>, <%= Number(active.row_count).toLocaleString() %> rows so far. It continues every few minutes on its own; this page refreshes.
+<div class="card" id="backup-progress" data-active="<%= active.id %>">
+  <strong><%= label(active) %> #<%= active.id %> in progress</strong> &mdash; <%= active.status === 'checking' ? 'checking every file' : 'saving' %>, <%= Number(active.row_count).toLocaleString() %> rows so far. It continues every few minutes on its own; this page refreshes.
   <% if (active.error) { %><p class="small"><%= active.error %></p><% } %>
+  <p class="small" id="backup-progress-status" aria-live="polite">Working on it while this page is open...</p>
   <form method="POST" action="/admin/backups/continue" class="mt"><button type="submit" class="btn-secondary">Work on it now</button></form>
 </div>
 <% } %>
@@ -46,17 +46,23 @@
 <h2 class="mt">History</h2>
 <% if (!rows.length) { %><p class="empty">Nothing has run yet.</p><% } else { %>
 <table class="data-table">
-  <thead><tr><th>Started</th><th>What</th><th>Result</th><th>Tables checked</th><th>Rows</th><th>Size</th><th>Command Center</th></tr></thead>
+  <thead><tr><th>#</th><th>Started</th><th>What</th><th>Result</th><th>Command Center answer</th><th>Tables checked</th><th>Rows</th><th>Size</th></tr></thead>
   <tbody><% rows.forEach(function(r) { var fails = r.failures ? JSON.parse(r.failures) : []; %><tr>
+    <td class="small"><%= r.id %></td>
     <td class="small"><%= fmt.dt(r.started_at) %><br /><span class="small"><%= r.started_by === 'manual' ? 'by hand' : 'scheduled' %></span></td>
     <td><%= label(r) %><% if (r.deleted_at) { %><br /><span class="small">removed <%= fmt.d(r.deleted_at) %></span><% } %></td>
     <td><span class="status status-<%= r.status === 'passed' ? 'completed' : r.status === 'failed' ? 'failed' : 'in_progress' %>"><%= r.status === 'passed' ? 'Passed' : r.status === 'failed' ? 'Failed' : r.status === 'checking' ? 'Checking' : 'Running' %></span>
       <% if (fails.length) { %><div class="small" style="max-width:320px; overflow-wrap:anywhere;"><%= fails.slice(0, 5).join('; ') %><%= fails.length > 5 ? ' ...' : '' %></div><% } %>
       <% if (r.status === 'failed' && r.error) { %><div class="small" style="max-width:320px; overflow-wrap:anywhere;"><%= r.error %></div><% } %></td>
+    <td class="small" style="max-width:340px; overflow-wrap:anywhere;">
+      <% if (r.report_code) { %>Status <strong><%= r.report_code %></strong><%= r.report_code === 202 ? ' (accepted)' : '' %><br />Answer: <%= r.report_answer || '' %>
+      <% } else if (r.report_status) { %><%= r.report_status %><% } else if (['passed', 'failed'].includes(r.status)) { %>Not sent yet<% } %>
+      <% if (r.report_at) { %><br /><span class="small">sent <%= fmt.dt(r.report_at) %></span><% } %>
+      <% if (newest && r.id === newest.id) { %><form method="POST" action="/admin/backups/<%= r.id %>/resend" class="mt"><button type="submit" class="btn-secondary">Send report again</button></form><% } %>
+    </td>
     <td><%= r.tables_passed %> passed<% if (r.tables_failed) { %>, <strong><%= r.tables_failed %> failed</strong><% } %></td>
     <td><%= Number(r.row_count).toLocaleString() %></td>
     <td><%= r.kind === 'backup' ? size(r.bytes) : '' %></td>
-    <td class="small"><%= r.report_status || '' %></td>
   </tr><% }); %></tbody>
 </table>
 <% } %>
@@ -67,4 +73,5 @@
 <p class="small">Not in the backups at all: your code (kept on GitHub) and your Netlify settings and keys.</p>
 
 <script src="<%= asset('/js/backup-download.js') %>" defer></script>
+<script src="<%= asset('/js/backup-progress.js') %>" defer></script>
 <%- include('partials/page-end') %>

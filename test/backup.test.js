@@ -106,7 +106,7 @@ function bccServer() {
       /^[A-Za-z0-9_-]{16,64}$/.test(h['x-bcc-nonce'] || '') &&
       h['x-bcc-signature'] === expected &&
       !got.some((g) => g.nonce === h['x-bcc-nonce']);
-    got.push({ raw, body: JSON.parse(raw), valid, nonce: h['x-bcc-nonce'] });
+    got.push({ raw, body: JSON.parse(raw), valid, nonce: h['x-bcc-nonce'], hashOfReceived: bodyHash, hashSigned: valid ? bodyHash : null });
     const status = valid ? state.answer : 401;
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(status === 202 ? JSON.stringify({ status: 'accepted', id: `rep_${got.length}` }) : JSON.stringify({ error: status === 401 ? 'invalid signature' : 'server error' }));
@@ -191,7 +191,11 @@ test('a good backup saves every table, checks every file and reports it', async 
   assert.strictEqual(sent.length, 1);
   assert.ok(sent[0].valid, 'signature, key, timestamp and nonce accepted');
   assert.strictEqual(sent[0].raw, JSON.stringify({ version: '1.0.0', category: 'backup', name: 'Daily backup', passed: run.table_count, failed: 0, skipped: 0 }));
-  assert.strictEqual((await db.prepare('SELECT report_status FROM backups WHERE id = ?').get(run.id)).report_status, `accepted: 202 - answer: {"status":"accepted","id":"rep_${bcc.state.got.length}"}`);
+  const rec = await db.prepare('SELECT report_status, report_code, report_answer, report_at FROM backups WHERE id = ?').get(run.id);
+  assert.strictEqual(rec.report_code, 202);
+  assert.strictEqual(rec.report_answer, `{"status":"accepted","id":"rep_${bcc.state.got.length}"}`);
+  assert.ok(rec.report_at);
+  assert.strictEqual(sent[0].hashOfReceived, sent[0].hashSigned, 'the text signed is the text received');
 });
 
 test('a practice restore loads every row into practice tables and leaves real data alone', async () => {
@@ -430,17 +434,78 @@ test('a missing setting is named and recorded, never skipped silently', async ()
   }
 });
 
-test('a setting with a stray space or line break is pointed out (value never shown)', async () => {
-  const keep = process.env.BCC_QUALITY_SECRET;
-  process.env.BCC_QUALITY_SECRET = keep + '\n';
+test('settings are trimmed: a stray space or line break still signs correctly (value never shown)', async () => {
+  const keepS = process.env.BCC_QUALITY_SECRET;
+  const keepK = process.env.BCC_QUALITY_KEY_ID;
+  process.env.BCC_QUALITY_SECRET = ` ${keepS}\r\n`;
+  process.env.BCC_QUALITY_KEY_ID = `${keepK} `;
   try {
+    const res = await require('../utils/bcc-report').send({ name: 'Daily backup', passed: 1, failed: 0 }, { waitMs: 10 });
+    assert.strictEqual(res.status, 202, res.message);
     const owner = new Client(ctx.base);
     await owner.login('admin@hvactraining.test');
     const page = (await owner.get('/admin/backups')).text;
     assert.match(page, /<strong>BCC_QUALITY_SECRET<\/strong> has a space or line break/);
-    assert.ok(!page.includes(keep), 'value not shown');
-    assert.doesNotMatch(page, /<strong>BCC_QUALITY_KEY_ID<\/strong> has a space/);
+    assert.ok(!page.includes(keepS) && !page.includes(keepK), 'values not shown');
   } finally {
-    process.env.BCC_QUALITY_SECRET = keep;
+    process.env.BCC_QUALITY_SECRET = keepS;
+    process.env.BCC_QUALITY_KEY_ID = keepK;
   }
+});
+
+test('signing matches the Command Center example exactly', () => {
+  const r = require('../utils/bcc-report');
+  const body = '{"version":"1.0.0","category":"backup","name":"Daily backup","passed":42,"failed":0,"skipped":0}';
+  assert.strictEqual(r.body({ name: 'Daily backup', passed: 42, failed: 0 }), body);
+  assert.strictEqual(crypto.createHash('sha256').update(body, 'utf8').digest('hex'), '8a6a1c0840e8c74f2301bc040a67b5215c750ab97365d0bd28ec27f690f4ec0c');
+  const want = 'v1=ebd4049b9817931599e470b79606fa43af9b7fbd88cb2339c6ef96447fef24cb';
+  assert.strictEqual(r.sign('qs_example_not_a_real_secret', '1798500000000', 'abcdefghijklmnop1234', body), want);
+  assert.strictEqual(r.sign('qs_example_not_a_real_secret', '1798500000000', 'abcdefghijklmnop1234', Buffer.from(body, 'utf8')), want);
+});
+
+test('"Send report again" sends only the newest passed backup\'s own result', async () => {
+  const newest = await db.prepare("SELECT * FROM backups WHERE kind = 'backup' AND status = 'passed' AND deleted_at IS NULL ORDER BY id DESC LIMIT 1").get();
+  const older = await db.prepare("SELECT id FROM backups WHERE kind = 'backup' AND id < ? ORDER BY id DESC LIMIT 1").get(newest.id);
+  const gm = new Client(ctx.base);
+  await gm.login('gm@hvacdemo.test');
+  assert.strictEqual((await gm.post(`/admin/backups/${newest.id}/resend`, {})).status, 403);
+  const owner = new Client(ctx.base);
+  await owner.login('admin@hvactraining.test');
+  assert.match((await owner.get('/admin/backups')).text, new RegExp(`action="/admin/backups/${newest.id}/resend"`));
+  const before = bcc.state.got.length;
+  const r = await owner.post(`/admin/backups/${newest.id}/resend`, {});
+  assert.match(decodeURIComponent(r.url), /Command Center answered: 202 - \{"status":"accepted"/);
+  const sent = bcc.state.got.slice(before);
+  assert.strictEqual(sent.length, 1);
+  assert.ok(sent[0].valid);
+  const expected = { version: '1.0.0', category: 'backup', name: 'Daily backup', passed: newest.tables_passed, failed: newest.tables_failed, skipped: 0 };
+  assert.strictEqual(sent[0].raw, JSON.stringify(expected));
+  assert.strictEqual((await db.prepare('SELECT report_code FROM backups WHERE id = ?').get(newest.id)).report_code, 202);
+  if (older) {
+    const n = bcc.state.got.length;
+    const x = await owner.post(`/admin/backups/${older.id}/resend`, {});
+    assert.match(decodeURIComponent(x.url), /Only the newest backup that passed/);
+    assert.strictEqual(bcc.state.got.length, n, 'nothing sent for an older backup');
+  }
+  const page = (await owner.get('/admin/backups')).text;
+  assert.match(page, /Status <strong>202<\/strong> \(accepted\)<br \/>Answer: \{&#34;status&#34;:&#34;accepted&#34;/);
+});
+
+test('"Back up now" saves the run and answers at once; the open page then drives it to the end', async () => {
+  const owner = new Client(ctx.base);
+  await owner.login('admin@hvactraining.test');
+  const t0 = Date.now();
+  const r = await owner.post('/admin/backups/start', {});
+  assert.ok(Date.now() - t0 < 3000, 'answered quickly');
+  const id = Number(decodeURIComponent(r.url).match(/Backup #(\d+) started and saved/)[1]);
+  const row = await db.prepare('SELECT status, state FROM backups WHERE id = ?').get(id);
+  assert.strictEqual(row.status, 'running', 'saved before answering');
+  assert.match(r.text, /id="backup-progress" data-active="\d+"/);
+  for (let i = 0; i < 400; i++) {
+    const j = JSON.parse((await owner.request('POST', '/admin/backups/continue.json')).text);
+    if (!j.active) break;
+  }
+  assert.strictEqual((await db.prepare('SELECT status FROM backups WHERE id = ?').get(id)).status, 'passed');
+  const visitor = new Client(ctx.base);
+  assert.match((await visitor.request('POST', '/admin/backups/continue.json')).url, /\/login/);
 });

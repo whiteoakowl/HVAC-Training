@@ -30,7 +30,13 @@ const NAMES = ['BCC_QUALITY_KEY_ID', 'BCC_QUALITY_SECRET'];
 // Whether this running server can read each setting (true/false only;
 // the values are never shown or logged).
 function readable() {
-  return Object.fromEntries(NAMES.map((n) => [n, Boolean((process.env[n] || '').trim())]));
+  return Object.fromEntries(NAMES.map((n) => [n, Boolean(setting(n))]));
+}
+
+// Settings are read with spaces and line breaks trimmed from both ends
+// (a common copy-and-paste slip that would change the signature).
+function setting(name) {
+  return (process.env[name] || '').trim();
 }
 
 function configured() {
@@ -54,7 +60,7 @@ function body({ name, passed, failed, failures = [] }) {
 }
 
 function sign(secret, timestamp, nonce, rawBody) {
-  const bodyHash = crypto.createHash('sha256').update(rawBody, 'utf8').digest('hex');
+  const bodyHash = crypto.createHash('sha256').update(Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody, 'utf8')).digest('hex');
   const text = ['v1', 'POST', PATH, timestamp, nonce, bodyHash].join('\n');
   return 'v1=' + crypto.createHmac('sha256', secret).update(text, 'utf8').digest('hex');
 }
@@ -66,11 +72,15 @@ async function send(report, { attempts = 3, waitMs = 1500 } = {}) {
     const missing = Object.entries(readable()).filter(([, ok]) => !ok).map(([n]) => n);
     const message = `not sent: this server cannot read ${missing.join(' and ')}`;
     console.warn(`Command Center report ${message}`);
-    return { ok: false, status: null, attempts: 0, message };
+    return { ok: false, status: null, answer: null, attempts: 0, message };
   }
   const url = target();
+  // The exact text that is signed is the exact text that is sent.
   const raw = body(report);
+  const bytes = Buffer.from(raw, 'utf8');
   let last = '';
+  let lastStatus = null;
+  let lastAnswer = null;
   for (let i = 1; i <= attempts; i++) {
     // Fresh timestamp, nonce and signature on every attempt.
     const timestamp = String(Date.now());
@@ -80,28 +90,32 @@ async function send(report, { attempts = 3, waitMs = 1500 } = {}) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-BCC-Key': process.env.BCC_QUALITY_KEY_ID,
+          'X-BCC-Key': setting('BCC_QUALITY_KEY_ID'),
           'X-BCC-Timestamp': timestamp,
           'X-BCC-Nonce': nonce,
-          'X-BCC-Signature': sign(process.env.BCC_QUALITY_SECRET, timestamp, nonce, raw),
+          'X-BCC-Signature': sign(setting('BCC_QUALITY_SECRET'), timestamp, nonce, bytes),
         },
-        body: raw,
+        body: bytes,
         signal: AbortSignal.timeout(8000),
       });
       // The Command Center's answer is recorded word for word (shortened),
       // so the owner can see exactly what it said.
       const answer = (await res.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 300);
       const said = `${res.status}${answer ? ` - answer: ${answer}` : ' - no answer text'}`;
-      if (res.status === 202) return { ok: true, status: 202, attempts: i, message: `accepted: ${said}` };
+      lastStatus = res.status;
+      lastAnswer = answer || '(no answer text)';
+      if (res.status === 202) return { ok: true, status: 202, answer: lastAnswer, attempts: i, message: `accepted: ${said}` };
       last = res.status === 401 ? `401: key, signature or clock is wrong - answer: ${answer || 'none'}` : `answered ${said}`;
     } catch (err) {
       last = `could not connect: ${err.message}`;
+      lastStatus = null;
+      lastAnswer = last;
     }
     if (i < attempts) await new Promise((r) => setTimeout(r, waitMs * i));
   }
   const message = `not accepted after ${attempts} tries (${last})`;
   console.warn(`Command Center report ${message}`);
-  return { ok: false, status: null, attempts, message };
+  return { ok: false, status: lastStatus, answer: lastAnswer, attempts, message };
 }
 
-module.exports = { send, body, sign, configured, readable, untidy, target, PATH };
+module.exports = { send, body, sign, configured, readable, untidy, setting, target, PATH };

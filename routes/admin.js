@@ -121,23 +121,47 @@ router.get('/backups', OWNER, async (req, res) => {
   });
 });
 
+// Starting only saves the new run and answers straight away; the work
+// happens in short steps afterwards (this page asks for one every few
+// seconds while it is open, and the scheduled job every 10 minutes).
+// Doing work here risked passing Netlify's 10-second limit, which cut the
+// page off before it could answer.
 router.post('/backups/start', OWNER, action(async (req, res) => {
-  const { started } = await backup.startBackup('manual');
-  await audit.log(req, 'backup.start', 'backup', null, {});
-  await backup.tick({ budgetMs: WEB_BUDGET_MS, autoStart: false });
-  flash(res, '/admin/backups', 'notice', started ? 'Backup started. It keeps going by itself every few minutes; this page updates.' : 'A backup or practice restore is already running.');
+  const { job, started } = await backup.startBackup('manual');
+  await audit.log(req, 'backup.start', 'backup', job.id, { started });
+  flash(res, '/admin/backups', 'notice', started ? `Backup #${job.id} started and saved. It runs in short steps; keep this page open to watch it, or come back later.` : 'A backup or practice restore is already running.');
 }, '/admin/backups'));
 
 router.post('/backups/restore-check', OWNER, action(async (req, res) => {
-  const { started } = await backup.startRestoreCheck('manual');
-  await audit.log(req, 'backup.restore_check', 'backup', null, {});
-  await backup.tick({ budgetMs: WEB_BUDGET_MS, autoStart: false });
-  flash(res, '/admin/backups', 'notice', started ? 'Practice restore started. It only uses practice tables; your real data is not touched.' : 'A backup or practice restore is already running.');
+  const { job, started } = await backup.startRestoreCheck('manual');
+  await audit.log(req, 'backup.restore_check', 'backup', job.id, { started });
+  flash(res, '/admin/backups', 'notice', started ? `Practice restore #${job.id} started and saved. It only uses practice tables; your real data is not touched.` : 'A backup or practice restore is already running.');
 }, '/admin/backups'));
 
 router.post('/backups/continue', OWNER, action(async (req, res) => {
   await backup.tick({ budgetMs: WEB_BUDGET_MS, autoStart: false });
   flash(res, '/admin/backups', 'notice', 'Worked on it for a few seconds.');
+}, '/admin/backups'));
+
+// One short step of the run in progress, asked for by the open Backups
+// page every few seconds. Answers with where the run is.
+router.post('/backups/continue.json', OWNER, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const r = await backup.tick({ budgetMs: WEB_BUDGET_MS, autoStart: false });
+    res.json(r);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Could not continue just now; the scheduled job will.' });
+  }
+});
+
+// Send the newest passed backup's own recorded result to the Command
+// Center again (no new backup is made, nothing else is sent).
+router.post('/backups/:id/resend', OWNER, action(async (req, res) => {
+  const r = await backup.resendNewest(req.params.id);
+  await audit.log(req, 'backup.report_resend', 'backup', Number(req.params.id), { status: r.status });
+  flash(res, '/admin/backups', r.ok ? 'notice' : 'error', `Command Center answered: ${r.status || 'no answer'}${r.answer ? ` - ${r.answer}` : ''}`);
 }, '/admin/backups'));
 
 router.get('/backups/latest.json', OWNER, async (req, res) => {

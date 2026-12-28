@@ -100,7 +100,7 @@ router.get('/errors', requirePermission('settings.manage'), async (req, res) => 
 const backup = require('../utils/backup');
 const backupStore = require('../utils/backup-store');
 const OWNER = requirePermission('system.admin');
-const WEB_BUDGET_MS = 6000; // Netlify cuts page requests off at 10 seconds
+const WEB_BUDGET_MS = 4000; // Netlify cuts page requests off at 10 seconds; leave room for one step
 
 router.get('/backups', OWNER, async (req, res) => {
   const origin = backupStore.publicOrigin();

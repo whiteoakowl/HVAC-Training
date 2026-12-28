@@ -148,3 +148,27 @@ test('media: only real images, served publicly, protected while in use; theme ap
   await gm.post(`/website/pages/${home.id}/unpublish`, {});
   assert.strictEqual((await new Client(ctx.base).request('GET', '/', { follow: false })).location, '/login');
 });
+
+test('every published page has exactly one main heading and its own title', async () => {
+  const gm = new Client(ctx.base);
+  await gm.login('gm@hvacdemo.test');
+  const pages = await db.prepare('SELECT id, slug FROM site_pages').all();
+  for (const p of pages) await gm.post(`/website/pages/${p.id}/publish`, {});
+  const v = new Client(ctx.base);
+  const titles = new Map();
+  for (const p of pages) {
+    const url = p.slug === 'home' ? '/' : `/${p.slug}`;
+    const variants = p.slug === 'request-service' ? [url, `${url}?type=estimate`, `${url}?type=maintenance`, `${url}?type=emergency`] : [url];
+    for (const u of variants) {
+      const r = await v.get(u);
+      assert.strictEqual(r.status, 200, u);
+      const main = r.text.slice(r.text.indexOf('<main'), r.text.indexOf('</main>'));
+      assert.strictEqual((main.match(/<h1[\s>]/g) || []).length, 1, `${u} has one main heading`);
+      assert.match(main, /<h1[^>]*>[^<\s][^<]*<\/h1>/, `${u} main heading has text`);
+      const title = r.text.match(/<title>([^<]*)<\/title>/)[1];
+      assert.ok(!titles.has(title), `${u} shares its title "${title}" with ${titles.get(title)}`);
+      titles.set(title, u);
+    }
+  }
+  assert.match([...titles.keys()].join('|'), /Request an Estimate \|/);
+});

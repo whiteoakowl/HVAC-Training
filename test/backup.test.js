@@ -357,3 +357,56 @@ test('the Supabase address works with or without /rest/v1 on the end', async () 
     process.env.SUPABASE_URL = plain;
   }
 });
+
+test('practice tables have primary keys, and leftovers are removed when no restore is running', { skip: !process.env.TEST_DATABASE_URL }, async () => {
+  await db.prepare('CREATE SCHEMA IF NOT EXISTS backup_restore_check').run();
+  await db.prepare('CREATE TABLE IF NOT EXISTS backup_restore_check.site_media (id integer)').run();
+  await backup.tick({ budgetMs: 1000, autoStart: false });
+  assert.ok(!(await db.prepare("SELECT 1 AS x FROM pg_namespace WHERE nspname = 'backup_restore_check'").get()), 'leftover removed');
+  // During a run, the practice table carries the real primary key.
+  const fn = require('../utils/backup');
+  await fn.startRestoreCheck('manual');
+  let seenPk = false;
+  for (let i = 0; i < 400; i++) {
+    const r = await fn.tick({ budgetMs: 4000, autoStart: false, maxSteps: 1 });
+    const pk = await db.prepare("SELECT COUNT(*) AS n FROM pg_tables t WHERE schemaname = 'backup_restore_check' AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conrelid = ('backup_restore_check.' || quote_ident(t.tablename))::regclass AND c.contype = 'p')").get();
+    assert.strictEqual(Number(pk.n), 0, 'no practice table without a primary key');
+    if ((await db.prepare("SELECT COUNT(*) AS n FROM pg_tables WHERE schemaname = 'backup_restore_check'").get()).n > 0) seenPk = true;
+    if (!r.active) break;
+  }
+  assert.ok(seenPk, 'practice tables were checked mid-run');
+  assert.strictEqual((await db.prepare('SELECT status FROM backups ORDER BY id DESC LIMIT 1').get()).status, 'passed');
+});
+
+test('a step stopped part-way by the time limit is redone cleanly, and gives up after three', async () => {
+  const fn = require('../utils/backup');
+  await fn.startRestoreCheck('manual');
+  for (let i = 0; i < 5; i++) await fn.tick({ budgetMs: 4000, autoStart: false, maxSteps: 1 });
+  // Pretend Netlify stopped the last run mid-step: the step marker is
+  // still set at the current position, and the practice table may hold
+  // part of a file.
+  const job = await db.prepare("SELECT * FROM backups WHERE status IN ('running', 'checking') ORDER BY id DESC LIMIT 1").get();
+  const st = JSON.parse(job.state);
+  st.inFlight = JSON.stringify([st.phase, st.ti, st.fi, st.vi, st.page, st.cursor, st.offset, st.loaded, Boolean(st.manifest)]);
+  await db.prepare('UPDATE backups SET state = ? WHERE id = ?').run(JSON.stringify(st), job.id);
+  let r;
+  for (let i = 0; i < 400; i++) {
+    r = await fn.tick({ budgetMs: 4000, autoStart: false });
+    if (!r.active) break;
+  }
+  assert.strictEqual((await db.prepare('SELECT status FROM backups WHERE id = ?').get(job.id)).status, 'passed', 'redone and passed');
+
+  // Cut off at the same place three times in a row: fails, and says why.
+  await fn.startRestoreCheck('manual');
+  const j2 = await db.prepare("SELECT * FROM backups WHERE status = 'running' ORDER BY id DESC LIMIT 1").get();
+  for (let i = 0; i < 3; i++) {
+    const s2 = JSON.parse((await db.prepare('SELECT state FROM backups WHERE id = ?').get(j2.id)).state);
+    s2.inFlight = JSON.stringify([s2.phase, s2.ti, s2.fi, s2.vi, s2.page, s2.cursor, s2.offset, s2.loaded, Boolean(s2.manifest)]);
+    s2.interruptions = i;
+    await db.prepare('UPDATE backups SET state = ? WHERE id = ?').run(JSON.stringify(s2), j2.id);
+    if (i === 2) await fn.tick({ budgetMs: 4000, autoStart: false, maxSteps: 1 });
+  }
+  const done = await db.prepare('SELECT status, failures FROM backups WHERE id = ?').get(j2.id);
+  assert.strictEqual(done.status, 'failed');
+  assert.deepStrictEqual(JSON.parse(done.failures), ['stopped early: a step kept running out of time']);
+});

@@ -30,8 +30,13 @@ const bcc = require('./bcc-report');
 const BACKUP_HOUR = 3; // company time; the first run after this starts the day's backup
 const ROWS_PER_PAGE = 1000;
 const ROWS_PER_PAGE_WITH_FILES = 25; // tables holding uploaded files
-const MAX_PAGE_BYTES = 20 * 1024 * 1024; // Supabase free plan allows 50 MB per file
+// Each file is small enough that saving, checking or practice-loading it
+// takes a few seconds, well inside Netlify's limits (10 s for a button
+// press, 30 s for a scheduled run). Photos make rows big, so the size
+// cap, not the row count, decides how many go in a file.
+const MAX_PAGE_BYTES = 4 * 1024 * 1024;
 const MAX_ERRORS = 3; // a step failing this many times in a row fails the run
+const MAX_INTERRUPTIONS = 3; // a step cut off by the time limit this many times fails the run
 const GIVE_UP_HOURS = 20;
 const KEEP_DAILY_DAYS = 30;
 const KEEP_MONTHLY_DAYS = 365;
@@ -351,6 +356,8 @@ async function makePracticeTable(t) {
   if (isPg()) await db.prepare(`CREATE SCHEMA IF NOT EXISTS ${q(PRACTICE_SCHEMA)}`).run();
   await db.prepare(`DROP TABLE IF EXISTS ${name}`).run();
   const cols = t.columns.map((c, i) => `${q(c)} ${isPg() ? t.types[i] || 'text' : t.types[i] || ''}`.trim());
+  const pk = (t.primary_key || []).filter((c) => t.columns.includes(c));
+  if (pk.length) cols.push(`PRIMARY KEY (${pk.map(q).join(', ')})`);
   await db.prepare(`CREATE ${isPg() ? '' : 'TEMP '}TABLE ${isPg() ? name : q('restore_check_' + t.name)} (${cols.join(', ')})`).run();
 }
 
@@ -543,7 +550,8 @@ async function applyKeepRules() {
 // Works on one run until the time is up. Returns 'done' (finished or
 // failed), 'more' (time ran out; the next run continues) or 'retry' (a
 // step failed; the next scheduled run tries it again).
-async function work(job, deadline) {
+async function work(job, deadline, maxSteps = Infinity) {
+  let steps = 0;
   let store;
   try {
     store = backupStore.store();
@@ -551,7 +559,7 @@ async function work(job, deadline) {
     await fail(job, JSON.parse(job.state || '{}'), err.message, publicReason(err));
     return 'done';
   }
-  while (Date.now() < deadline) {
+  while (Date.now() < deadline && steps++ < maxSteps) {
     job = await get(job.id);
     if (!['running', 'checking'].includes(job.status)) return 'done';
     const st = JSON.parse(job.state || '{}');
@@ -559,6 +567,24 @@ async function work(job, deadline) {
       await fail(job, st, `Did not finish within ${GIVE_UP_HOURS} hours.`, 'did not finish in time');
       return 'done';
     }
+    // Where this step starts. It's saved before the step runs; if the
+    // next run finds the same position still marked, Netlify stopped the
+    // step part-way. A practice restore then starts that table again from
+    // a fresh practice table, and a step cut off three times fails the run
+    // instead of trying forever.
+    const pos = JSON.stringify([st.phase, st.ti, st.fi, st.vi, st.page, st.cursor, st.offset, st.loaded, Boolean(st.manifest)]);
+    if (st.inFlight === pos) {
+      st.interruptions = (st.interruptions || 0) + 1;
+      if (st.interruptions >= MAX_INTERRUPTIONS) {
+        await fail(job, st, 'A step kept running out of time and was stopped part-way.', 'a step kept running out of time');
+        return 'done';
+      }
+      if (job.kind === 'restore_check') Object.assign(st, { made: false, fi: 0, loaded: 0 });
+    } else {
+      st.interruptions = 0;
+    }
+    st.inFlight = JSON.stringify([st.phase, st.ti, st.fi, st.vi, st.page, st.cursor, st.offset, st.loaded, Boolean(st.manifest)]);
+    await save(job.id, st);
     const hadErrors = st.errors;
     try {
       if (job.kind === 'backup') await stepBackup(job, st, store);
@@ -566,6 +592,7 @@ async function work(job, deadline) {
     } catch (err) {
       st.errors = (st.errors || 0) + 1;
       st.lastError = String(err.message).slice(0, 500);
+      delete st.inFlight; // a reported error, not a cut-off step
       console.warn(`Backup ${job.id} step failed (${st.errors}/${MAX_ERRORS}):`, err.message);
       if (st.errors >= MAX_ERRORS) {
         await fail(job, st, err.message, publicReason(err));
@@ -603,10 +630,27 @@ async function maybeStart() {
   return null;
 }
 
+// Practice tables live only while a practice restore runs. If any are
+// still there when none is running (a run stopped part-way), remove them.
+// They are copies made for the check, never the real tables.
+async function removeLeftoverPractice() {
+  if (!isPg()) return false;
+  const running = await db.prepare("SELECT 1 AS x FROM backups WHERE kind = 'restore_check' AND status IN ('running', 'checking') LIMIT 1").get();
+  if (running) return false;
+  const left = await db.prepare('SELECT 1 AS x FROM pg_namespace WHERE nspname = ?').get(PRACTICE_SCHEMA);
+  if (!left) return false;
+  await db.prepare(`DROP SCHEMA IF EXISTS ${q(PRACTICE_SCHEMA)} CASCADE`).run();
+  console.warn('Removed practice-restore tables left behind by an earlier run.');
+  return true;
+}
+
 // One scheduled run: keep working until the time budget is used.
-async function tick({ budgetMs = 20000, autoStart = true } = {}) {
+// maxSteps limits the work to that many steps (used by the tests to stop
+// a run part-way).
+async function tick({ budgetMs = 20000, autoStart = true, maxSteps = Infinity } = {}) {
   await require('./settings').applyTimezone(true);
   const deadline = Date.now() + budgetMs;
+  await removeLeftoverPractice();
   for (let guard = 0; guard < 5 && Date.now() < deadline - 500; guard++) {
     let job = await activeJob();
     if (!job && autoStart) job = await maybeStart();
@@ -614,11 +658,11 @@ async function tick({ budgetMs = 20000, autoStart = true } = {}) {
     if (!(await claim(job.id, budgetMs + 60000))) break; // another run is on it
     let outcome;
     try {
-      outcome = await work(job, deadline);
+      outcome = await work(job, deadline, maxSteps);
     } finally {
       await release(job.id);
     }
-    if (outcome !== 'done') break;
+    if (outcome !== 'done' || maxSteps !== Infinity) break;
   }
   const active = await activeJob();
   return { active: active ? { id: active.id, kind: active.kind, status: active.status } : null };
@@ -662,5 +706,6 @@ module.exports = {
   applyKeepRules,
   plan,
   checkFile,
+  removeLeftoverPractice,
   _internal: { encode, decode, lineOf, PRACTICE_SCHEMA },
 };

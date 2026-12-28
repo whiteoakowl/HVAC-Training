@@ -4,6 +4,18 @@
   var link = function (l) { return fill(l || ''); };
   var fontStacks = { modern: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', classic: 'Georgia, "Times New Roman", serif', rounded: '"Trebuchet MS", "Segoe UI", Verdana, sans-serif', bold: '"Arial Narrow", "Helvetica Neue", Arial, sans-serif' };
   var title = page.seo_title || (page.slug === 'home' ? t.name + (t.tagline ? ' | ' + t.tagline : '') : page.title + ' | ' + t.name);
+  // The request form page opened for one kind of request (?type=estimate
+  // and so on) is its own page to visitors, so it gets its own title.
+  var TYPE_TITLES = { estimate: 'Request an Estimate', maintenance: 'Schedule Maintenance', emergency: 'Emergency Service' };
+  var hasForm = blocks.some(function (b) { return b.type === 'request_form'; });
+  if (hasForm && TYPE_TITLES[requestType]) title = TYPE_TITLES[requestType] + ' | ' + t.name;
+  // Every page gets exactly one main heading (h1) for screen readers and
+  // search engines: the banner's headline, or else the first section
+  // heading on the page, or else (no headings at all) the page name.
+  var visible = blocks.filter(function (b) { return b.type !== 'announcement'; });
+  var hasHero = visible.some(function (b) { return b.type === 'hero'; });
+  var leadBlock = hasHero ? null : visible.find(function (b) { return b.data && b.data.heading; }) || null;
+  var hiddenH1 = !hasHero && !leadBlock;
   var description = page.seo_description || ((t.tagline || 'Heating and air conditioning service') + ' from ' + t.name + (t.address ? ', ' + t.address : '') + (t.phone ? '. Call ' + t.phone + '.' : '.'));
   var shareImage = siteOrigin + (t.logo ? img(t.logo) : '/icons/icon-512.png');
   // schema.org description of the business for search engines (home page).
@@ -52,7 +64,8 @@
   </div>
 </header>
 <main>
-<% blocks.forEach(function (b) { var d = b.data || {}; if (b.type === 'announcement') return; %>
+<% if (hiddenH1) { %><h1 class="s-sr-only"><%= hasForm && TYPE_TITLES[requestType] ? TYPE_TITLES[requestType] : page.title %></h1><% } %>
+<% blocks.forEach(function (b) { var d = b.data || {}; if (b.type === 'announcement') return; var hx = b === leadBlock ? 'h1' : 'h2'; %>
   <section class="s-block s-<%= b.type %>" data-block-id="<%= b.id %>" <% if (preview) { %>data-label="<%= (BLOCKS[b.type] || {}).label %> - click to edit"<% } %>>
   <% if (b.type === 'hero') { %>
     <div class="s-hero-bg" style="<%= d.image ? 'background-image:url(' + img(d.image) + ')' : '' %>"><div class="s-hero-shade" style="opacity:<%= (parseInt(d.overlay, 10) || 50) / 100 %>"></div>
@@ -66,33 +79,33 @@
       </div>
     </div>
   <% } else if (b.type === 'text') { %>
-    <div class="s-wrap s-narrow"><% if (d.heading) { %><h2><%= fill(d.heading) %></h2><% } %><% paras(d.body).forEach(function (p) { %><p><%= p %></p><% }); %></div>
+    <div class="s-wrap s-narrow"><% if (d.heading) { %><<%= hx %>><%= fill(d.heading) %></<%= hx %>><% } %><% paras(d.body).forEach(function (p) { %><p><%= p %></p><% }); %></div>
   <% } else if (b.type === 'image_text') { %>
     <div class="s-wrap s-split <%= d.image_side === 'left' ? 's-split-left' : '' %>">
-      <div class="s-split-text"><% if (d.heading) { %><h2><%= fill(d.heading) %></h2><% } %><% paras(d.body).forEach(function (p) { %><p><%= p %></p><% }); %>
+      <div class="s-split-text"><% if (d.heading) { %><<%= hx %>><%= fill(d.heading) %></<%= hx %>><% } %><% paras(d.body).forEach(function (p) { %><p><%= p %></p><% }); %>
         <% if (d.button_label) { %><a class="s-btn s-btn-primary" href="<%= link(d.button_link) %>"><%= fill(d.button_label) %></a><% } %></div>
       <div class="s-split-img"><% if (d.image) { %><img src="<%= img(d.image) %>" alt="<%= fill(d.heading) %>" loading="lazy" /><% } else { %><div class="s-img-placeholder"><%= preview ? 'Choose a photo' : '' %></div><% } %></div>
     </div>
   <% } else if (b.type === 'services') { %>
-    <div class="s-wrap"><% if (d.heading) { %><h2 class="s-center"><%= fill(d.heading) %></h2><% } %><% if (d.intro) { %><p class="s-center s-muted"><%= fill(d.intro) %></p><% } %>
+    <div class="s-wrap"><% if (d.heading) { %><<%= hx %> class="s-center"><%= fill(d.heading) %></<%= hx %>><% } %><% if (d.intro) { %><p class="s-center s-muted"><%= fill(d.intro) %></p><% } %>
       <div class="s-cards"><% (d.items || []).forEach(function (it) { %>
         <<%= it.link ? 'a' : 'div' %> class="s-card" <% if (it.link) { %>href="<%= link(it.link) %>"<% } %>><% if (it.image) { %><img src="<%= img(it.image) %>" alt="" loading="lazy" /><% } %><h3><%= fill(it.title) %></h3><p><%= fill(it.text) %></p></<%= it.link ? 'a' : 'div' %>>
       <% }); %></div></div>
   <% } else if (b.type === 'cta') { %>
-    <div class="s-cta-band s-cta-<%= d.style || 'primary' %>"><div class="s-wrap s-center"><h2><%= fill(d.heading) %></h2><% if (d.body) { %><p class="s-lead"><%= fill(d.body) %></p><% } %>
+    <div class="s-cta-band s-cta-<%= d.style || 'primary' %>"><div class="s-wrap s-center"><<%= hx %>><%= fill(d.heading) %></<%= hx %>><% if (d.body) { %><p class="s-lead"><%= fill(d.body) %></p><% } %>
       <% if (d.button_label) { %><a class="s-btn s-btn-light s-btn-lg" href="<%= link(d.button_link) %>"><%= fill(d.button_label) %></a><% } %></div></div>
   <% } else if (b.type === 'testimonials') { %>
-    <div class="s-wrap"><% if (d.heading) { %><h2 class="s-center"><%= fill(d.heading) %></h2><% } %>
+    <div class="s-wrap"><% if (d.heading) { %><<%= hx %> class="s-center"><%= fill(d.heading) %></<%= hx %>><% } %>
       <div class="s-cards"><% (d.items || []).forEach(function (it) { %><figure class="s-card s-quote"><blockquote>“<%= fill(it.quote) %>”</blockquote><figcaption><strong><%= fill(it.name) %></strong><%= it.place ? ', ' + fill(it.place) : '' %></figcaption></figure><% }); %></div></div>
   <% } else if (b.type === 'faq') { %>
-    <div class="s-wrap s-narrow"><% if (d.heading) { %><h2><%= fill(d.heading) %></h2><% } %><% (d.items || []).forEach(function (it) { %><details class="s-faq"><summary><%= fill(it.q) %></summary><% paras(it.a).forEach(function (p) { %><p><%= p %></p><% }); %></details><% }); %></div>
+    <div class="s-wrap s-narrow"><% if (d.heading) { %><<%= hx %>><%= fill(d.heading) %></<%= hx %>><% } %><% (d.items || []).forEach(function (it) { %><details class="s-faq"><summary><%= fill(it.q) %></summary><% paras(it.a).forEach(function (p) { %><p><%= p %></p><% }); %></details><% }); %></div>
   <% } else if (b.type === 'gallery') { %>
-    <div class="s-wrap"><% if (d.heading) { %><h2 class="s-center"><%= fill(d.heading) %></h2><% } %><div class="s-gallery"><% (d.items || []).forEach(function (it) { if (!it.image) return; %><figure><img src="<%= img(it.image) %>" alt="<%= fill(it.caption) %>" loading="lazy" /><% if (it.caption) { %><figcaption><%= fill(it.caption) %></figcaption><% } %></figure><% }); %></div></div>
+    <div class="s-wrap"><% if (d.heading) { %><<%= hx %> class="s-center"><%= fill(d.heading) %></<%= hx %>><% } %><div class="s-gallery"><% (d.items || []).forEach(function (it) { if (!it.image) return; %><figure><img src="<%= img(it.image) %>" alt="<%= fill(it.caption) %>" loading="lazy" /><% if (it.caption) { %><figcaption><%= fill(it.caption) %></figcaption><% } %></figure><% }); %></div></div>
   <% } else if (b.type === 'service_area') { %>
-    <div class="s-wrap s-narrow s-center"><% if (d.heading) { %><h2><%= fill(d.heading) %></h2><% } %><% paras(d.body).forEach(function (p) { %><p class="s-lead"><%= p %></p><% }); %></div>
+    <div class="s-wrap s-narrow s-center"><% if (d.heading) { %><<%= hx %>><%= fill(d.heading) %></<%= hx %>><% } %><% paras(d.body).forEach(function (p) { %><p class="s-lead"><%= p %></p><% }); %></div>
   <% } else if (b.type === 'contact_info') { %>
     <div class="s-wrap s-split">
-      <div><% if (d.heading) { %><h2><%= fill(d.heading) %></h2><% } %>
+      <div><% if (d.heading) { %><<%= hx %>><%= fill(d.heading) %></<%= hx %>><% } %>
         <% if (t.phone) { %><p class="s-lead">📞 <a href="tel:<%= t.phone.replace(/[^\d+]/g, '') %>"><%= t.phone %></a></p><% } %>
         <% if (t.emergencyPhone && t.emergencyPhone !== t.phone) { %><p>Emergencies: <a href="tel:<%= t.emergencyPhone.replace(/[^\d+]/g, '') %>"><%= t.emergencyPhone %></a></p><% } %>
         <% if (t.email) { %><p>✉️ <a href="mailto:<%= t.email %>"><%= t.email %></a></p><% } %>
@@ -102,7 +115,7 @@
     </div>
   <% } else if (b.type === 'request_form') { var kind = requestType || d.default_type || 'service'; %>
     <div class="s-wrap s-narrow" id="request-form">
-      <% if (d.heading) { %><h2><%= fill(d.heading) %></h2><% } %><% if (d.intro) { %><p class="s-muted"><%= fill(d.intro) %></p><% } %>
+      <% if (d.heading) { %><<%= hx %>><%= fill(d.heading) %></<%= hx %>><% } %><% if (d.intro) { %><p class="s-muted"><%= fill(d.intro) %></p><% } %>
       <% if (sent) { %><div class="s-alert s-alert-ok">Thank you! We received your request and will contact you shortly.</div><% } %>
       <% if (formError) { %><div class="s-alert s-alert-err"><%= formError %></div><% } %>
       <form method="POST" action="/site/request" class="s-form">

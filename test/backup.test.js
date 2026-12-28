@@ -344,3 +344,16 @@ test('keep rules: 30 days of dailies, first of each month for a year, never the 
   const old = [{ id: 1, status: 'passed', backup_date: '2025-01-05' }, { id: 2, status: 'failed', backup_date: '2025-02-05' }];
   assert.deepStrictEqual(backup.chooseToDelete(old, today).map((r) => r.id), [2]);
 });
+
+test('the Supabase address works with or without /rest/v1 on the end', async () => {
+  const plain = process.env.SUPABASE_URL;
+  process.env.SUPABASE_URL = `${plain}/rest/v1/`;
+  try {
+    const store = require('../utils/backup-store').store();
+    await store.put('address-check/ok.txt', Buffer.from('ok'));
+    assert.strictEqual((await store.get('address-check/ok.txt')).toString(), 'ok');
+    assert.strictEqual(require('../utils/backup-store').publicOrigin(), plain);
+  } finally {
+    process.env.SUPABASE_URL = plain;
+  }
+});

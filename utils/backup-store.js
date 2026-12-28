@@ -13,8 +13,17 @@ const { IS_SERVERLESS, DATA_DIR } = require('./paths');
 
 const BUCKET = 'backups';
 
+// SUPABASE_URL may be copied with a path on the end (Supabase's Data API
+// page shows https://<project>.supabase.co/rest/v1): only the site part
+// (scheme + host) is used.
 function settings() {
-  const url = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const raw = (process.env.SUPABASE_URL || '').trim();
+  let url = '';
+  try {
+    url = raw ? new URL(raw).origin : '';
+  } catch (err) {
+    url = '';
+  }
   const key = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   return { url, key };
 }

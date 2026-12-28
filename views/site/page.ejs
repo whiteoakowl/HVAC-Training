@@ -33,6 +33,7 @@
   <meta name="twitter:card" content="summary_large_image" />
   <% if (business) { %><script type="application/ld+json"><%- JSON.stringify(business).replace(/</g, '\\u003c') %></script><% } %>
   <link rel="stylesheet" href="<%= asset('/css/site.css') %>" />
+  <script src="<%= asset('/js/forms.js') %>" defer></script>
   <style>:root { --primary: <%= t.primary %>; --accent: <%= t.accent %>; --font: <%- fontStacks[t.font] %>; }</style>
 </head>
 <body class="<%= preview ? 'is-preview' : '' %>">
@@ -106,6 +107,7 @@
       <% if (formError) { %><div class="s-alert s-alert-err"><%= formError %></div><% } %>
       <form method="POST" action="/site/request" class="s-form">
         <input type="hidden" name="return_to" value="<%= path %>" />
+        <input type="hidden" name="form_ts" value="<%= Date.now() %>" />
         <div class="s-hp" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off" /></label></div>
         <label>What do you need?
           <select name="kind"><option value="service" <%= kind === 'service' ? 'selected' : '' %>>Repair / service</option><option value="estimate" <%= kind === 'estimate' ? 'selected' : '' %>>Estimate for new equipment</option><option value="maintenance" <%= kind === 'maintenance' ? 'selected' : '' %>>Maintenance / tune-up</option><option value="emergency" <%= kind === 'emergency' ? 'selected' : '' %>>Emergency - no heat or cooling</option></select></label>

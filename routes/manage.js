@@ -137,7 +137,7 @@ router.post('/employees/:id/certifications', requirePermission('employees.manage
   flash(res, `/manage/employees/${req.params.id}`, 'notice', 'Certification added.');
 }, (req) => `/manage/employees/${req.params.id}`));
 
-router.post('/employees/:id/certifications/:cid/delete', requirePermission('employees.manage'), action(async (req, res) => {
+router.post('/employees/:id/certifications/:cid/delete', requirePermission('employees.manage'), requirePermission('records.delete'), action(async (req, res) => {
   await db.prepare('DELETE FROM certifications WHERE id = ? AND member_id = ?').run(req.params.cid, req.params.id);
   await audit.log(req, 'certification.delete', 'member', req.params.id, { certId: req.params.cid });
   flash(res, `/manage/employees/${req.params.id}`, 'notice', 'Certification removed.');

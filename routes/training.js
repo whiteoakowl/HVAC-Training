@@ -165,7 +165,7 @@ router.post('/training/manage/:id/status', requirePermission('training.manage'),
   }
 });
 
-router.post('/training/manage/:id/delete', requirePermission('training.manage'), async (req, res) => {
+router.post('/training/manage/:id/delete', requirePermission('training.manage'), requirePermission('records.delete'), async (req, res) => {
   const ok = await T.deleteTraining(req.params.id);
   res.redirect(ok ? '/training/manage' : `/training/manage/${req.params.id}?error=` + encodeURIComponent('Cannot delete a training that already has assignments - archive it instead.'));
 });
@@ -179,7 +179,7 @@ router.post('/training/manage/:id/lessons', requirePermission('training.manage')
   }
 });
 
-router.post('/training/manage/:id/lessons/:lessonId/delete', requirePermission('training.manage'), async (req, res) => {
+router.post('/training/manage/:id/lessons/:lessonId/delete', requirePermission('training.manage'), requirePermission('records.delete'), async (req, res) => {
   await T.deleteLesson(req.params.lessonId);
   res.redirect(`/training/manage/${req.params.id}?notice=` + encodeURIComponent('Lesson removed.'));
 });
@@ -196,7 +196,7 @@ router.post('/training/manage/:id/lessons/:lessonId/questions', requirePermissio
   }
 });
 
-router.post('/training/manage/:id/lessons/:lessonId/questions/:questionId/delete', requirePermission('training.manage'), async (req, res) => {
+router.post('/training/manage/:id/lessons/:lessonId/questions/:questionId/delete', requirePermission('training.manage'), requirePermission('records.delete'), async (req, res) => {
   await T.deleteQuizQuestion(req.params.questionId);
   res.redirect(`/training/manage/${req.params.id}?notice=` + encodeURIComponent('Question removed.'));
 });
@@ -210,7 +210,7 @@ router.post('/training/manage/:id/assign', requirePermission('training.manage'),
   res.redirect(`/training/manage/${req.params.id}?notice=` + encodeURIComponent(`Assigned to ${assigned} member(s).`));
 });
 
-router.post('/training/manage/:id/assignments/:assignmentId/remove', requirePermission('training.manage'), async (req, res) => {
+router.post('/training/manage/:id/assignments/:assignmentId/remove', requirePermission('training.manage'), requirePermission('records.delete'), async (req, res) => {
   await T.removeAssignment(req.params.assignmentId);
   res.redirect(`/training/manage/${req.params.id}?notice=` + encodeURIComponent('Assignment removed.'));
 });

@@ -6,7 +6,12 @@ const settings = require('../utils/settings');
 const audit = require('../utils/audit');
 const fmt = require('../utils/format');
 
+const ratelimit = require('../utils/ratelimit');
+
 const MAX_FAILED = 5;
+// Failed sign-ins allowed from one network address, across all accounts.
+const IP_FAILED_MAX = 20;
+const IP_WINDOW_SECONDS = 15 * 60;
 const LOCK_MINUTES = 15;
 
 // Only same-site relative paths ("/x"), never "//evil.example" or
@@ -28,11 +33,16 @@ router.get('/login', async (req, res) => {
 router.post('/login', async (req, res) => {
   const next = safeNext(req.body.next);
   const fail = (msg) => res.redirect('/login?error=' + encodeURIComponent(msg) + (next ? '&next=' + encodeURIComponent(next) : ''));
+  const ip = ratelimit.clientIp(req);
+  if ((await ratelimit.count('login-failed', ip, IP_WINDOW_SECONDS)) >= IP_FAILED_MAX) {
+    return fail('Too many sign-in attempts from this network. Please wait 15 minutes and try again.');
+  }
   const member = await findByEmail(req.body.email);
   if (member && member.locked_until && member.locked_until > fmt.nowText()) {
     return fail(`Too many failed attempts. Try again after ${fmt.dt(member.locked_until)} or ask a manager to reset your password.`);
   }
   if (!member || !(await verifyPassword(member, req.body.password))) {
+    await ratelimit.record('login-failed', ip);
     if (member) {
       const failed = (member.failed_logins || 0) + 1;
       const lock = failed >= MAX_FAILED ? fmt.nowText(new Date(Date.now() + LOCK_MINUTES * 60000)) : null;
@@ -41,6 +51,7 @@ router.post('/login', async (req, res) => {
     }
     return fail('Invalid email or password.');
   }
+  if (member.pending_approval) return fail('Your account is waiting for a manager to approve it. You will be able to sign in once it is approved.');
   if (!member.active) return fail('This account has been deactivated.');
   await db.prepare('UPDATE members SET failed_logins = 0, locked_until = NULL WHERE id = ?').run(member.id);
   if (member.mfa_enabled) {
@@ -55,6 +66,9 @@ router.post('/login', async (req, res) => {
 async function completeLogin(req, member) {
   req.session.mfaPending = null;
   req.session.memberId = member.id;
+  // Matched against members.session_version on every request, so a
+  // password change signs this session out.
+  req.session.sv = member.session_version || 0;
   req.member = member;
   await db.prepare('UPDATE members SET last_login_at = now_text() WHERE id = ?').run(member.id);
   await audit.log(req, 'auth.login', 'member', member.id, member.mfa_enabled ? { mfa: true } : null);
@@ -96,6 +110,11 @@ router.get('/register', async (req, res) => {
 
 router.post('/register', async (req, res) => {
   if (!(await settings.getBool('allow_registration'))) return res.redirect('/login');
+  // Hidden "website" field: people leave it blank, bots fill it in.
+  if (req.body.website) return res.redirect('/login?notice=' + encodeURIComponent('Thanks! A manager will review your request.'));
+  if (!(await ratelimit.allow('register', ratelimit.clientIp(req), { max: 3, windowSeconds: 3600 }))) {
+    return res.redirect('/register?error=' + encodeURIComponent('Too many sign-ups from this network. Please try again later.'));
+  }
   const name = (req.body.name || '').trim();
   const email = (req.body.email || '').trim();
   const password = req.body.password || '';
@@ -106,11 +125,16 @@ router.post('/register', async (req, res) => {
     return res.redirect('/register?error=' + encodeURIComponent('An account with that email already exists.'));
   }
   // Every self-registration lands as 'student' - granting any other role
-  // is done by a manager under Users & Roles, never by a signup form.
+  // is done by a manager under Users & Roles, never by a signup form - and
+  // stays switched off until a manager approves it, so a stranger who
+  // signs up sees nothing (staff directory, chat, documents) until then.
   const id = await createMember({ name, email, password, role: 'student' });
-  req.session.memberId = id;
+  await db.prepare('UPDATE members SET active = 0, pending_approval = 1 WHERE id = ?').run(id);
   await audit.log({ ...req, member: { id } }, 'auth.register', 'member', id);
-  res.redirect('/home');
+  await require('../utils/automation').notifyPermission(['users.manage'], 'account_request', {
+    title: `New account request: ${name}`, body: `${email} asked for an account. Approve or remove it under Users.`, linkUrl: '/portal/members',
+  });
+  res.redirect('/login?notice=' + encodeURIComponent('Thanks! Your account request was sent. You can sign in once a manager approves it.'));
 });
 
 router.post('/logout', (req, res) => {

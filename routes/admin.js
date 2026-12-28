@@ -89,6 +89,10 @@ router.get('/audit', requirePermission('audit.view'), async (req, res) => {
   });
 });
 
+router.get('/errors', requirePermission('settings.manage'), async (req, res) => {
+  res.render('admin-errors', { title: 'Errors', rows: await require('../utils/errors').recent(200) });
+});
+
 router.post('/run-daily', requirePermission('audit.view'), requirePermission('settings.manage'), action(async (req, res) => {
   const r = await require('../utils/scheduler').runDaily({ force: true, origin: `manual by ${req.member.name}` });
   await audit.log(req, 'automation.daily_run', null, null, r.results);

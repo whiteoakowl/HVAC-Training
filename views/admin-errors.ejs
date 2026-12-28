@@ -1,0 +1,15 @@
+<%- include('partials/page-start') %>
+<div class="page-header"><h1>Errors</h1></div>
+<p class="hint">Problems the site ran into, newest first. People who can manage settings get a notification the first time each one happens in an hour.</p>
+<% if (!rows.length) { %><p class="empty">No errors recorded.</p><% } else { %>
+<table class="data-table">
+  <thead><tr><th>When</th><th>Page</th><th>Who</th><th>What went wrong</th></tr></thead>
+  <tbody><% rows.forEach(function(e) { %><tr>
+    <td class="small"><%= fmt.dt(e.created_at) %></td>
+    <td class="small"><%= e.method || '' %> <%= e.path || '' %></td>
+    <td class="small"><%= e.memberName || (e.member_id ? '#' + e.member_id : 'visitor') %></td>
+    <td class="small" style="max-width:420px; overflow-wrap:anywhere;"><%= e.message %></td>
+  </tr><% }); %></tbody>
+</table>
+<% } %>
+<%- include('partials/page-end') %>

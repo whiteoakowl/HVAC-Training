@@ -22,7 +22,10 @@ async function loadSession(req, res, next) {
     const id = req.session && req.session.memberId;
     if (!id) return next();
     const member = await findById(id);
-    if (!member || !member.active) {
+    // Signed out when deactivated, or when the password was changed since
+    // this session signed in (sessions from before session_version existed
+    // count as version 0).
+    if (!member || !member.active || (req.session.sv || 0) !== (member.session_version || 0)) {
       req.session.memberId = null;
       return next();
     }

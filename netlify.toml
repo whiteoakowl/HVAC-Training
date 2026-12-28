@@ -1,5 +1,9 @@
 [build]
-  command = "echo 'No build step - Express app runs as a Netlify Function'"
+  # The project's tests run before every publish; if any fails, the
+  # deploy stops and the live site stays on the last good version. The
+  # tests use their own throwaway SQLite database (test/helpers.js clears
+  # the live database settings first).
+  command = "npm test"
   publish = "public"
   functions = "netlify/functions"
 

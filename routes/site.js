@@ -10,6 +10,7 @@ const router = express.Router();
 const site = require('../utils/site');
 const serviceRequests = require('../utils/serviceRequests');
 const audit = require('../utils/audit');
+const ratelimit = require('../utils/ratelimit');
 
 async function renderPage(req, res, page, blocks, { preview = false } = {}) {
   const t = await site.theme();
@@ -35,24 +36,18 @@ router.get('/media/:id', async (req, res) => {
   res.type(m.mime_type).send(Buffer.from(m.content));
 });
 
-// Best-effort throttle per server instance.
-const hits = new Map();
-function throttled(ip) {
-  const now = Date.now();
-  const recent = (hits.get(ip) || []).filter((t) => now - t < 600000);
-  recent.push(now);
-  hits.set(ip, recent);
-  if (hits.size > 5000) hits.clear();
-  return recent.length > 8;
-}
 
 router.post('/site/request', async (req, res) => {
   const back = site.cleanLink(req.body.return_to) || '/';
   const go = (q) => res.redirect(`${back.split('#')[0].split('?')[0]}?${q}#request-form`);
   // Hidden "website" field: people leave it blank, bots fill it in.
   if (req.body.website) return go('sent=1');
-  const ip = req.ip;
-  if (throttled(ip)) return go('form_error=' + encodeURIComponent('Too many requests from this connection. Please call us instead.'));
+  // Filled in and sent within 3 seconds of the page loading: a bot.
+  const shownAt = parseInt(req.body.form_ts, 10);
+  if (shownAt && Date.now() - shownAt < 3000) return go('sent=1');
+  const ip = ratelimit.clientIp(req);
+  // Per network address, shared by every server instance (rate_limit_hits).
+  if (!(await ratelimit.allow('site-request', ip, { max: 5, windowSeconds: 600 }))) return go('form_error=' + encodeURIComponent('Too many requests from this connection. Please call us instead.'));
   try {
     const { request, customerCreated } = await serviceRequests.intake({
       name: req.body.name, email: req.body.email, phone: req.body.phone, address: req.body.address, city: req.body.city, state: req.body.state, zip: req.body.zip,

@@ -327,6 +327,11 @@ test('training lives in the employee portal; managers run it; no standalone trai
   assert.strictEqual((await instr.get('/training/center')).status, 200, 'instructor runs the completion matrix');
   const reg = new Client(ctx.base);
   const r = await reg.post('/register', { name: 'New Trainee', email: 'new.trainee@example.com', password: 'longenough1' });
-  assert.match(r.url, /\/employee$/);
-  assert.strictEqual((await db.prepare("SELECT role FROM members WHERE email = 'new.trainee@example.com'").get()).role, 'student');
+  assert.match(r.url, /\/login\?notice=/, 'sign-ups wait for approval');
+  const trainee = await db.prepare("SELECT id, role FROM members WHERE email = 'new.trainee@example.com'").get();
+  assert.strictEqual(trainee.role, 'student');
+  const approver = new Client(ctx.base);
+  await approver.login('admin@hvactraining.test');
+  await approver.post(`/portal/members/${trainee.id}/active`, { active: '1' });
+  assert.match((await new Client(ctx.base).login('new.trainee@example.com', 'longenough1')).url, /\/employee$/);
 });

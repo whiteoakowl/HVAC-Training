@@ -21,6 +21,7 @@ Layer.prototype.handle_request = function handle(req, res, next) {
 };
 
 const { assetUrl } = require('./utils/assets');
+const db = require('./db');
 
 const CSP = [
   "default-src 'self'",
@@ -99,6 +100,32 @@ app.use(
 
 app.use(loadSession);
 
+// A form sent twice with the same one-time code (public/js/forms.js) runs
+// only once: the code is claimed in form_submissions before the request is
+// handled, so even two copies arriving together can't both get through.
+app.use(async (req, res, next) => {
+  const once = req.method === 'POST' && typeof req.query._once === 'string' ? req.query._once : null;
+  if (!once || !/^[a-f0-9]{32}$/.test(once)) return next();
+  try {
+    const now = Date.now();
+    const claimed = await db.prepare('INSERT INTO form_submissions (token, member_id, created_at) VALUES (?, ?, ?) ON CONFLICT (token) DO NOTHING').run(once, req.member ? req.member.id : null, now);
+    if (Math.random() < 0.02) await db.prepare('DELETE FROM form_submissions WHERE created_at < ?').run(now - 2 * 86400000);
+    if (!claimed.changes) {
+      const back = (req.get('Referer') || '').startsWith(res.locals.siteOrigin + '/') ? req.get('Referer') : '/home';
+      const url = new URL(back, res.locals.siteOrigin);
+      url.searchParams.set('notice', 'That was already sent - it was only saved once.');
+      return res.redirect(303, url.pathname + url.search);
+    }
+    // If the server failed, let the same form be tried again.
+    res.on('finish', () => {
+      if (res.statusCode >= 500) db.prepare('DELETE FROM form_submissions WHERE token = ?').run(once).catch(() => {});
+    });
+    next();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // One-shot ?notice= / ?error= messages for every page.
 app.use((req, res, next) => {
   res.locals.notice = typeof req.query.notice === 'string' ? req.query.notice.slice(0, 500) : null;
@@ -161,6 +188,7 @@ app.use((err, req, res, next) => {
   void next;
   console.error(err);
   if (err.type === 'entity.too.large' || err.code === 'LIMIT_FILE_SIZE') return res.status(413).send('That upload is too large.');
+  require('./utils/errors').report(err, req);
   // Never echo internal error details (SQL, stack) to the browser.
   res.status(500).send('Something went wrong. The error has been logged.');
 });

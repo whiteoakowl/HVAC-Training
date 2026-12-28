@@ -44,7 +44,8 @@
           <td>
             <form method="POST" action="/portal/members/<%= m.id %>/active" class="inline-form">
               <input type="hidden" name="active" value="<%= m.active ? '0' : '1' %>" />
-              <button type="submit" class="btn-secondary" <%= m.id === member.id ? 'disabled' : '' %>><%= m.active ? 'Deactivate' : 'Activate' %></button>
+              <button type="submit" class="btn-secondary" <%= m.id === member.id ? 'disabled' : '' %>><%= m.active ? 'Deactivate' : m.pending_approval ? 'Approve' : 'Activate' %></button>
+              <% if (m.pending_approval) { %><span class="badge-pill">Waiting for approval</span><% } %>
             </form>
           </td>
           <td><a class="btn-secondary" href="/portal/members/<%= m.id %>/edit">Edit</a></td>

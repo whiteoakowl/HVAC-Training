@@ -6,6 +6,7 @@
     <div class="auth-card">
       <h1>HVAC Business Portal</h1>
       <p class="hint">Employees, office staff and management sign in here.</p>
+      <% if (locals.notice) { %><div class="alert alert-success"><%= notice %></div><% } %>
       <% if (error) { %><div class="alert alert-error"><%= error %></div><% } %>
       <form method="POST" action="/login" class="stack-form">
         <input type="hidden" name="next" value="<%= next %>" />

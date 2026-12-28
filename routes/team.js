@@ -169,7 +169,7 @@ router.post('/announcements', requirePermission('announcements.manage'), action(
   flash(res, '/announcements', 'notice', `Posted to ${people.length} people.`);
 }, '/announcements'));
 
-router.post('/announcements/:id/delete', requirePermission('announcements.manage'), action(async (req, res) => {
+router.post('/announcements/:id/delete', requirePermission('announcements.manage'), requirePermission('records.delete'), action(async (req, res) => {
   await db.prepare('DELETE FROM announcements WHERE id = ?').run(req.params.id);
   await audit.log(req, 'announcement.delete', 'announcement', req.params.id);
   flash(res, '/announcements', 'notice', 'Removed.');

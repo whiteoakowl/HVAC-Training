@@ -56,7 +56,7 @@ router.post('/media', upload.array('images', 12), action(async (req, res) => {
   flash(res, back, 'notice', `${files.length} image(s) uploaded.`);
 }, (req) => (req.body && /^\/website(\/|$)/.test(req.body.back || '') ? req.body.back : '/website#media')));
 
-router.post('/media/:id/delete', action(async (req, res) => {
+router.post('/media/:id/delete', requirePermission('records.delete'), action(async (req, res) => {
   await site.deleteMedia(req.params.id);
   await audit.log(req, 'website.media_delete', 'site_media', req.params.id);
   flash(res, '/website#media', 'notice', 'Image deleted.');
@@ -154,7 +154,7 @@ router.post('/pages/:id/restore/:rev', load, action(async (req, res) => {
   flash(res, back(req), 'notice', 'Earlier version loaded into the draft. Publish to make it live.');
 }, back));
 
-router.post('/pages/:id/delete', load, action(async (req, res) => {
+router.post('/pages/:id/delete', requirePermission('records.delete'), load, action(async (req, res) => {
   await site.deletePage(req.page.id);
   await audit.log(req, 'website.page_delete', 'site_page', req.page.id, { slug: req.page.slug });
   flash(res, '/website', 'notice', 'Page deleted.');

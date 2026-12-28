@@ -88,7 +88,7 @@ router.post('/files/:docId/delete', action(async (req, res) => {
   const doc = await documents.getDocument(req.params.docId);
   if (!doc) throw new Error('File not found.');
   const [target, id] = targetOf(doc);
-  if (!target || !(await allowed(req, target, id, 'edit'))) throw new Error("You don't have permission to remove this file.");
+  if (!target || !req.can('records.delete') || !(await allowed(req, target, id, 'edit'))) throw new Error("You don't have permission to remove this file.");
   await documents.deleteDocument(doc.id);
   await audit.log(req, 'file.delete', target, id, { docId: doc.id, name: doc.original_name });
   flash(res, await backUrl(target, id), 'notice', 'File removed.');

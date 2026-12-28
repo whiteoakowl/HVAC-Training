@@ -7,11 +7,11 @@ const os = require('os');
 const path = require('path');
 
 function setupEnv() {
-  if (process.env.TEST_DATABASE_URL) {
-    process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-  } else {
-    delete process.env.DATABASE_URL;
-  }
+  // Never let tests reach a real database: clear every name db/config.js
+  // accepts (Netlify runs the tests during the build, where the live
+  // site's connection string is set).
+  for (const name of ['DATABASE_URL', 'SUPABASE_DB_URL', 'SUPABASE_DATABASE_URL', 'POSTGRES_URL']) delete process.env[name];
+  if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
   process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hvac-test-'));
   process.env.UPLOADS_DIR = path.join(process.env.DATA_DIR, 'uploads');
   process.env.SESSION_SECRET = 'test-secret';

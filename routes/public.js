@@ -16,6 +16,7 @@ const audit = require('../utils/audit');
 const fmt = require('../utils/format');
 const { findByEmail, hashPassword } = require('../utils/auth');
 const { afterApproval } = require('./estimates');
+const ratelimit = require('../utils/ratelimit');
 
 function flashTo(res, url, type, msg) {
   res.redirect(`${url}?${type}=${encodeURIComponent(msg)}`);
@@ -62,6 +63,10 @@ router.get('/forgot', (req, res) => res.render('forgot', { title: 'Reset passwor
 router.post('/forgot', async (req, res) => {
   const generic = 'If that email belongs to an active account, a reset link has been sent. It expires in 1 hour.';
   if (!messaging.emailConfigured()) return flashTo(res, '/forgot', 'error', 'Password reset by email is not set up yet. Ask a manager to reset your password.');
+  // Stops this form being used to flood someone's inbox.
+  if (!(await ratelimit.allow('password-reset', ratelimit.clientIp(req), { max: 5, windowSeconds: 3600 }))) {
+    return flashTo(res, '/forgot', 'error', 'Too many reset requests from this network. Please try again in an hour.');
+  }
   const member = await findByEmail(req.body.email);
   if (member && member.active) {
     const token = crypto.randomBytes(32).toString('hex');
@@ -92,7 +97,7 @@ router.post('/reset/:token', async (req, res) => {
   if (pw.length < 10) return flashTo(res, `/reset/${req.params.token}`, 'error', 'Use at least 10 characters.');
   if (pw !== req.body.confirm) return flashTo(res, `/reset/${req.params.token}`, 'error', "Passwords don't match.");
   await db.withTransaction(async (tx) => {
-    await tx.prepare('UPDATE members SET password_hash = ?, failed_logins = 0, locked_until = NULL, must_change_password = 0 WHERE id = ?').run(hashPassword(pw), row.member_id);
+    await tx.prepare('UPDATE members SET password_hash = ?, failed_logins = 0, locked_until = NULL, must_change_password = 0, session_version = session_version + 1 WHERE id = ?').run(hashPassword(pw), row.member_id);
     await tx.prepare('UPDATE password_resets SET used_at = now_text() WHERE member_id = ? AND used_at IS NULL').run(row.member_id);
   });
   await audit.log({ headers: req.headers, ip: req.ip, member: { id: row.member_id } }, 'auth.reset_completed', 'member', row.member_id);

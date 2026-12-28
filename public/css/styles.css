@@ -345,6 +345,8 @@ details.card summary { cursor: pointer; }
 .pwa-banner .pwa-install { background: var(--brand); color: #fff; }
 .pwa-banner .pwa-close { background: transparent; color: var(--text-muted); }
 [data-pwa-install][hidden] { display: none !important; }
+/* Hidden form field that only bots fill in. */
+.hp-field { position: absolute !important; left: -10000px !important; width: 1px; height: 1px; overflow: hidden; }
 
 /* "Get the app" welcome screen after first sign-in */
 .app-offer {

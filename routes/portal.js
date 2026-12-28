@@ -28,7 +28,7 @@ async function canTouch(req, roleKey) {
 
 router.get('/portal/members', requirePermission('users.manage'), async (req, res) => {
   const members = await db
-    .prepare('SELECT m.id, m.name, m.email, m.role, m.active, m.created_at, m.last_login_at, r.name AS "roleName" FROM members m LEFT JOIN roles r ON r.key = m.role ORDER BY m.name')
+    .prepare('SELECT m.id, m.name, m.email, m.role, m.active, m.pending_approval, m.created_at, m.last_login_at, r.name AS "roleName" FROM members m LEFT JOIN roles r ON r.key = m.role ORDER BY m.name')
     .all();
   res.render('portal-members', { title: 'Users & Roles', members, roles: await permissions.listRoles(), notice: req.query.notice || null, error: req.query.error || null });
 });
@@ -66,8 +66,8 @@ router.post('/portal/members/:id/active', requirePermission('users.manage'), asy
   if (target.id === req.member.id) return res.redirect('/portal/members?error=' + encodeURIComponent("You can't deactivate your own account."));
   if (!(await canTouch(req, target.role))) return res.redirect('/portal/members?error=' + encodeURIComponent('Only an owner can change an owner account.'));
   const active = req.body.active === '1' ? 1 : 0;
-  await db.prepare('UPDATE members SET active = ? WHERE id = ?').run(active, target.id);
-  await audit.log(req, active ? 'member.activate' : 'member.deactivate', 'member', target.id);
+  await db.prepare('UPDATE members SET active = ?, pending_approval = 0 WHERE id = ?').run(active, target.id);
+  await audit.log(req, active ? (target.pending_approval ? 'member.approve' : 'member.activate') : 'member.deactivate', 'member', target.id);
   res.redirect('/portal/members?notice=' + encodeURIComponent('Updated.'));
 });
 
@@ -100,7 +100,10 @@ router.post('/portal/members/:id/edit', requirePermission('users.manage'), async
 
   await db.prepare('UPDATE members SET name = ?, email = ?, phone = ?, role = ?, active = ? WHERE id = ?').run(name, email, phone, role, active, member.id);
   // A password set by someone else is temporary: they must change it.
-  if (password) await db.prepare('UPDATE members SET password_hash = ?, failed_logins = 0, locked_until = NULL, must_change_password = ? WHERE id = ?').run(hashPassword(password), isSelf ? 0 : 1, member.id);
+  if (password) {
+    await db.prepare('UPDATE members SET password_hash = ?, failed_logins = 0, locked_until = NULL, must_change_password = ?, session_version = session_version + 1 WHERE id = ?').run(hashPassword(password), isSelf ? 0 : 1, member.id);
+    if (isSelf) req.session.sv = (member.session_version || 0) + 1;
+  }
   const resetMfa = req.body.reset_mfa === '1' && !isSelf;
   if (resetMfa) await db.prepare('UPDATE members SET mfa_secret = NULL, mfa_enabled = 0 WHERE id = ?').run(member.id);
   await audit.log(req, 'member.update', 'member', member.id, { role, active, passwordReset: Boolean(password), mfaReset: resetMfa });

@@ -58,7 +58,7 @@ router.post('/manage/upload', requirePermission('documents.manage'), upload.sing
   void id;
 });
 
-router.post('/manage/:id/delete', requirePermission('documents.manage'), async (req, res) => {
+router.post('/manage/:id/delete', requirePermission('documents.manage'), requirePermission('records.delete'), async (req, res) => {
   await documents.deleteDocument(req.params.id);
   res.redirect('/documents/manage?notice=' + encodeURIComponent('Document deleted.'));
 });

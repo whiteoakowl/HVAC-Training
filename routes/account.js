@@ -25,7 +25,9 @@ router.post('/password', action(async (req, res) => {
   const pw = req.body.password || '';
   if (pw.length < 10) throw new Error('Use at least 10 characters.');
   if (pw !== req.body.confirm) throw new Error("New passwords don't match.");
-  await db.prepare('UPDATE members SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(hashPassword(pw), req.member.id);
+  await db.prepare('UPDATE members SET password_hash = ?, must_change_password = 0, session_version = session_version + 1 WHERE id = ?').run(hashPassword(pw), req.member.id);
+  // Other devices are signed out; this one stays signed in.
+  req.session.sv = (req.member.session_version || 0) + 1;
   await audit.log(req, 'auth.password_changed', 'member', req.member.id);
   flash(res, '/account', 'notice', 'Password changed.');
 }, '/account'));

@@ -95,7 +95,7 @@ router.post('/banking/rules', requirePermission('accounting.manage'), action(asy
   flash(res, req.body.back && /^\/accounting\/banking/.test(req.body.back) ? req.body.back : '/accounting/banking#rules', 'notice', 'Rule saved.');
 }, '/accounting/banking'));
 
-router.post('/banking/rules/:id/delete', requirePermission('accounting.manage'), action(async (req, res) => {
+router.post('/banking/rules/:id/delete', requirePermission('accounting.manage'), requirePermission('records.delete'), action(async (req, res) => {
   await banking.deleteRule(req.params.id);
   flash(res, '/accounting/banking#rules', 'notice', 'Rule deleted.');
 }, '/accounting/banking'));

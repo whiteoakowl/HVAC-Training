@@ -65,7 +65,7 @@ router.post('/:id/edit', requirePermission('events.manage'), async (req, res) =>
   res.redirect('/events/manage?notice=' + encodeURIComponent('Event updated.'));
 });
 
-router.post('/:id/delete', requirePermission('events.manage'), async (req, res) => {
+router.post('/:id/delete', requirePermission('events.manage'), requirePermission('records.delete'), async (req, res) => {
   await events.deleteEvent(req.params.id);
   res.redirect('/events/manage?notice=' + encodeURIComponent('Event deleted.'));
 });

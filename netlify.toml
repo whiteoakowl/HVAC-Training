@@ -11,7 +11,8 @@
   # (views/, db/schema.sql) and the better-sqlite3 native binary just work.
   node_bundler = "zisi"
   # db/migrations is loaded with a dynamic require, so list it explicitly.
-  included_files = ["views/**", "db/schema.sql", "db/migrations/**"]
+  # public/css and public/js are read to build cache-busting ?v= URLs.
+  included_files = ["views/**", "db/schema.sql", "db/migrations/**", "public/css/**", "public/js/**"]
 
 # Static assets in public/ are served by the CDN; everything else goes to Express.
 [[redirects]]
@@ -32,3 +33,30 @@
   [headers.values]
     Cache-Control = "no-cache"
     Service-Worker-Allowed = "/"
+
+# App styles and scripts: pages link them with a ?v=<content hash> that
+# changes whenever the file does, so browsers can keep them for a day
+# (icons, which rarely change, for a week) without missing updates.
+[[headers]]
+  for = "/css/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
+
+[[headers]]
+  for = "/js/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
+
+[[headers]]
+  for = "/icons/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
+
+# The offline screen is a static file, so it gets the same protective
+# headers the app sends from server.js.
+[[headers]]
+  for = "/offline.html"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "SAMEORIGIN"

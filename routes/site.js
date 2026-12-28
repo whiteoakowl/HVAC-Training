@@ -67,6 +67,27 @@ router.post('/site/request', async (req, res) => {
   }
 });
 
+// Search engine instructions. Customer estimate / invoice links and
+// password-reset links are private, so crawlers are asked to skip them;
+// the signed-in app itself only shows the (noindex) login page to them.
+router.get('/robots.txt', (req, res) => {
+  res.type('text/plain').set('Cache-Control', 'public, max-age=3600');
+  res.send(['User-agent: *', 'Disallow: /e/', 'Disallow: /i/', 'Disallow: /reset/', 'Disallow: /api/', 'Disallow: /website/preview/', 'Allow: /', '', `Sitemap: ${res.locals.siteOrigin}/sitemap.xml`, ''].join('\n'));
+});
+
+// Every published page of the public website.
+router.get('/sitemap.xml', async (req, res) => {
+  const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const pages = await site.publishedPages();
+  const urls = pages.map((p) => {
+    const loc = res.locals.siteOrigin + (p.slug === 'home' ? '/' : `/${p.slug}`);
+    const lastmod = (p.published_at || '').slice(0, 10);
+    return `  <url><loc>${xml(loc)}</loc>${/^\d{4}-\d{2}-\d{2}$/.test(lastmod) ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`;
+  });
+  res.type('application/xml').set('Cache-Control', 'public, max-age=3600');
+  res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}${urls.length ? '\n' : ''}</urlset>\n`);
+});
+
 // Any other published page. Must stay the last route before the 404.
 router.get('/:slug', async (req, res, next) => {
   if (!/^[a-z0-9-]{1,60}$/.test(req.params.slug) || site.RESERVED.has(req.params.slug) || req.params.slug === 'home') return next();

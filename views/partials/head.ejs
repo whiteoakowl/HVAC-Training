@@ -1,7 +1,18 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title><%= title %> &middot; HVAC Business Portal</title>
-<link rel="stylesheet" href="/css/styles.css" />
+<link rel="stylesheet" href="<%= locals.asset ? asset('/css/styles.css') : '/css/styles.css' %>" />
+<% if (locals.description) { %>
+<%# Public pages (sign-in, reset, register): search and sharing details. %>
+<meta name="description" content="<%= description %>" />
+<% if (locals.pageUrl) { %><link rel="canonical" href="<%= pageUrl %>" />
+<meta property="og:url" content="<%= pageUrl %>" />
+<meta property="og:image" content="<%= siteOrigin %>/icons/icon-512.png" /><% } %>
+<meta property="og:type" content="website" />
+<meta property="og:title" content="<%= title %>" />
+<meta property="og:description" content="<%= description %>" />
+<% } %>
+<% if (locals.noindex) { %><meta name="robots" content="noindex" /><% } %>
 <link rel="manifest" href="/manifest.webmanifest" />
 <meta name="theme-color" content="#1f6feb" />
 <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png" />
@@ -10,4 +21,4 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="HVAC Pro" />
-<script src="/js/pwa.js" defer></script>
+<script src="<%= locals.asset ? asset('/js/pwa.js') : '/js/pwa.js' %>" defer></script>

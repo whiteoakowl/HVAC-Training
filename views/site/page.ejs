@@ -4,16 +4,35 @@
   var link = function (l) { return fill(l || ''); };
   var fontStacks = { modern: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif', classic: 'Georgia, "Times New Roman", serif', rounded: '"Trebuchet MS", "Segoe UI", Verdana, sans-serif', bold: '"Arial Narrow", "Helvetica Neue", Arial, sans-serif' };
   var title = page.seo_title || (page.slug === 'home' ? t.name + (t.tagline ? ' | ' + t.tagline : '') : page.title + ' | ' + t.name);
+  var description = page.seo_description || ((t.tagline || 'Heating and air conditioning service') + ' from ' + t.name + (t.address ? ', ' + t.address : '') + (t.phone ? '. Call ' + t.phone + '.' : '.'));
+  var shareImage = siteOrigin + (t.logo ? img(t.logo) : '/icons/icon-512.png');
+  // schema.org description of the business for search engines (home page).
+  var business = null;
+  if (page.slug === 'home' && !preview) {
+    business = { '@context': 'https://schema.org', '@type': 'HVACBusiness', name: t.name, url: siteOrigin + '/', image: shareImage, description: description };
+    if (t.phone) business.telephone = t.phone;
+    if (t.email) business.email = t.email;
+    if (t.address) business.address = t.address;
+    var sameAs = [t.social.facebook, t.social.instagram, t.social.google].filter(function (u) { return /^https?:\/\//.test(u || ''); });
+    if (sameAs.length) business.sameAs = sameAs;
+  }
 %><!doctype html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title><%= title %></title>
-  <% if (page.seo_description) { %><meta name="description" content="<%= page.seo_description %>" /><% } %>
-  <% if (preview) { %><meta name="robots" content="noindex" /><% } %>
+  <meta name="description" content="<%= description %>" />
+  <% if (preview) { %><meta name="robots" content="noindex" /><% } else { %><link rel="canonical" href="<%= pageUrl %>" /><% } %>
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="<%= t.name %>" />
   <meta property="og:title" content="<%= title %>" />
-  <link rel="stylesheet" href="/css/site.css" />
+  <meta property="og:description" content="<%= description %>" />
+  <meta property="og:image" content="<%= shareImage %>" />
+  <meta property="og:url" content="<%= pageUrl %>" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <% if (business) { %><script type="application/ld+json"><%- JSON.stringify(business).replace(/</g, '\\u003c') %></script><% } %>
+  <link rel="stylesheet" href="<%= asset('/css/site.css') %>" />
   <style>:root { --primary: <%= t.primary %>; --accent: <%= t.accent %>; --font: <%- fontStacks[t.font] %>; }</style>
 </head>
 <body class="<%= preview ? 'is-preview' : '' %>">

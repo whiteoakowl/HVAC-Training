@@ -45,7 +45,14 @@ self.addEventListener('fetch', (event) => {
       caches.open(CACHE).then((cache) =>
         cache.match(req).then((hit) => {
           const fresh = fetch(req)
-            .then((res) => { if (res.ok) cache.put(req, res.clone()); return res; })
+            .then((res) => {
+              // Versioned files (?v=...) replace older copies of the same file.
+              if (res.ok) {
+                const copy = res.clone();
+                cache.delete(req, { ignoreSearch: true }).then(() => cache.put(req, copy));
+              }
+              return res;
+            })
             .catch(() => hit);
           return hit || fresh;
         })

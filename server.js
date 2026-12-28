@@ -20,6 +20,25 @@ Layer.prototype.handle_request = function handle(req, res, next) {
   }
 };
 
+const { assetUrl } = require('./utils/assets');
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "frame-src 'self' https://www.google.com https://maps.google.com",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  "frame-ancestors 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
 const app = express();
 const PORT = process.env.PORT || 3000;
 
@@ -42,6 +61,18 @@ app.use((req, res, next) => {
   res.set('X-Frame-Options', 'SAMEORIGIN');
   res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.set('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=()');
+  // Content-Security-Policy: pages may only load scripts, styles, frames
+  // and connections from this site (plus the Google map embed on the
+  // public website), can't be framed by other sites, and can't post forms
+  // elsewhere. 'unsafe-inline' is still allowed for scripts because many
+  // pages use small inline handlers (onclick="...", confirm() prompts);
+  // moving those into script files would let it be dropped.
+  res.set('Content-Security-Policy', CSP);
+  res.locals.asset = assetUrl;
+  // Absolute address of this page without its query string, for
+  // canonical links and sharing previews.
+  res.locals.pageUrl = `${req.protocol}://${req.get('host')}${req.path}`;
+  res.locals.siteOrigin = `${req.protocol}://${req.get('host')}`;
   next();
 });
 

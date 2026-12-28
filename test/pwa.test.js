@@ -40,5 +40,5 @@ test('pages link the manifest, icons and install script', async () => {
   const html = await (await fetch(ctx.base + '/login')).text();
   assert.match(html, /rel="manifest" href="\/manifest\.webmanifest"/);
   assert.match(html, /rel="apple-touch-icon"/);
-  assert.match(html, /src="\/js\/pwa\.js"/);
+  assert.match(html, /src="\/js\/pwa\.js(\?v=[0-9a-f]{10})?"/);
 });

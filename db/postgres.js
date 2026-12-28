@@ -84,6 +84,25 @@ async function initSchema() {
   `);
   await pool.query(schema);
   await migratePostgres(pool);
+  await lockDownDataApi();
+}
+
+// Supabase publishes every table in the public schema through its REST
+// API, where anyone holding the project's public (anon) key can call it.
+// This app never uses that API - it connects directly as the database
+// owner, which row level security doesn't apply to - so switching RLS on
+// with no policies closes the API to outsiders without changing anything
+// the app can do. Runs on every start so tables added by later
+// migrations are covered too.
+async function lockDownDataApi() {
+  const { rows } = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND NOT rowsecurity");
+  for (const { tablename } of rows) {
+    try {
+      await pool.query(`ALTER TABLE public."${tablename.replace(/"/g, '""')}" ENABLE ROW LEVEL SECURITY`);
+    } catch (err) {
+      console.warn(`Could not enable row level security on ${tablename}: ${err.message}`);
+    }
+  }
 }
 
 const ready = initSchema();

@@ -230,6 +230,10 @@ async function nav() {
   return db.prepare("SELECT slug, nav_label, title FROM site_pages WHERE status = 'published' AND show_in_nav = 1 AND published_json IS NOT NULL ORDER BY position, id").all();
 }
 
+async function publishedPages() {
+  return db.prepare("SELECT slug, published_at FROM site_pages WHERE status = 'published' AND published_json IS NOT NULL ORDER BY position, id").all();
+}
+
 async function isLive() {
   return Boolean(await getPublishedBySlug('home'));
 }
@@ -307,5 +311,5 @@ function fill(text, t) {
 
 module.exports = {
   BLOCKS, RESERVED, FONTS, cleanLink, blockFromForm, blankBlock, listPages, getPage, getPublishedBySlug, createPage, saveDraft, updateSettings, publish, unpublish,
-  revisions, restoreRevision, deletePage, reorderPages, nav, isLive, addMedia, listMedia, getMedia, mediaInUse, deleteMedia, theme, fill, cleanColor,
+  revisions, restoreRevision, deletePage, reorderPages, nav, publishedPages, isLive, addMedia, listMedia, getMedia, mediaInUse, deleteMedia, theme, fill, cleanColor,
 };

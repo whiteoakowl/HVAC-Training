@@ -509,3 +509,36 @@ test('"Back up now" saves the run and answers at once; the open page then drives
   const visitor = new Client(ctx.base);
   assert.match((await visitor.request('POST', '/admin/backups/continue.json')).url, /\/login/);
 });
+
+test('connection check: live version, signing self-test, and match / no match for pasted values', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const owner = new Client(ctx.base);
+  await owner.login('admin@hvactraining.test');
+  let page = (await owner.get('/admin/backups')).text;
+  assert.match(page, /Signing self-test on this server \(the Command Center's published example\): <strong>matches<\/strong>/);
+  assert.match(page, /not a Netlify build/);
+
+  const info = path.join(__dirname, '..', 'build-info.json');
+  fs.writeFileSync(info, JSON.stringify({ commit: 'abc1234', branch: 'some-branch', context: 'branch-deploy' }));
+  try {
+    page = (await owner.get('/admin/backups')).text;
+    assert.match(page, /abc1234 from some-branch, deploy context branch-deploy/);
+    assert.match(page, /this is not the production context/);
+  } finally {
+    fs.unlinkSync(info);
+  }
+
+  const right = await owner.post('/admin/backups/check-settings', { key_id: ` ${BCC_KEY} `, secret: BCC_SECRET });
+  assert.match(decodeURIComponent(right.url), /BCC_QUALITY_KEY_ID: MATCHES \| BCC_QUALITY_SECRET: MATCHES/);
+  const wrong = await owner.post('/admin/backups/check-settings', { key_id: 'an-old-key', secret: 'an old secret' });
+  assert.match(decodeURIComponent(wrong.url), /BCC_QUALITY_KEY_ID: DOES NOT MATCH \| BCC_QUALITY_SECRET: DOES NOT MATCH/);
+  for (const r of [right, wrong]) {
+    assert.ok(!r.url.includes(encodeURIComponent(BCC_SECRET)) && !r.text.includes(BCC_SECRET) && !r.text.includes('an old secret'), 'values never echoed');
+  }
+  const audit = JSON.stringify(await db.prepare("SELECT details FROM audit_log WHERE action = 'backup.check_settings'").all());
+  assert.ok(!audit.includes(BCC_SECRET) && !audit.includes('an old secret'), 'values never logged');
+  const gm = new Client(ctx.base);
+  await gm.login('gm@hvacdemo.test');
+  assert.strictEqual((await gm.post('/admin/backups/check-settings', { key_id: BCC_KEY })).status, 403);
+});

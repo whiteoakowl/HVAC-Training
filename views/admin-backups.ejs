@@ -15,6 +15,18 @@
 <% if (!storageReady) { %><div class="alert alert-error">Backup storage isn't set up yet: add <strong>SUPABASE_URL</strong> and <strong>SUPABASE_SERVICE_ROLE_KEY</strong> in Netlify (Site configuration &rarr; Environment variables), then publish again.</div><% } %>
 <p class="small">Results are sent to: <strong><%= reportTarget %></strong><br />
   This server can read: <% Object.keys(reportSettings).forEach(function (n, i) { %><%= i ? ', ' : '' %><%= n %> <strong><%= reportSettings[n] ? 'yes' : 'no' %></strong><% }); %></p>
+<div class="card mt" id="settings-check">
+  <h2>Command Center connection check</h2>
+  <p class="small">Live version: <strong><%= build ? (build.commit || '?') + ' from ' + (build.branch || '?') + ', deploy context ' + (build.context || '?') : 'not a Netlify build' %></strong><% if (build && build.context && build.context !== 'production') { %> &mdash; <strong>this is not the production context</strong>, so Netlify's Production values don't apply to it<% } %>.<br />
+  Signing self-test on this server (the Command Center's published example): <strong><%= signingOk ? 'matches' : 'DOES NOT MATCH' %></strong></p>
+  <% if (compare) { %><div class="alert <%= /DOES NOT/.test(compare) ? 'alert-error' : 'alert-success' %>"><%= compare %></div><% } %>
+  <form method="POST" action="/admin/backups/check-settings" autocomplete="off">
+    <p class="small">Paste the Key ID and the secret from your Command Center to check they are the values this live server is using. You'll only see "matches" or "does not match"; nothing is shown, saved or logged.</p>
+    <label>Key ID <input type="password" name="key_id" autocomplete="off" spellcheck="false" /></label>
+    <label>Secret <input type="password" name="secret" autocomplete="off" spellcheck="false" /></label>
+    <button type="submit" class="btn-secondary">Check</button>
+  </form>
+</div>
 <% reportUntidy.forEach(function (n) { %><div class="alert"><strong><%= n %></strong> has a space or line break at the start or end in Netlify. The app ignores it, but you may want to tidy the setting.</div><% }); %>
 <% if (!reportReady) { %><div class="alert">Results aren't being sent to your Command Center yet: add <strong>BCC_QUALITY_KEY_ID</strong> and <strong>BCC_QUALITY_SECRET</strong> in Netlify.</div><% } %>
 

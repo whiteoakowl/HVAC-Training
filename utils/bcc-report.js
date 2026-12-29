@@ -118,4 +118,27 @@ async function send(report, { attempts = 3, waitMs = 1500 } = {}) {
   return { ok: false, status: lastStatus, answer: lastAnswer, attempts, message };
 }
 
-module.exports = { send, body, sign, configured, readable, untidy, setting, target, PATH };
+// The Command Center's published example, signed by this server's own
+// code: proves the live code (not just the tests) signs correctly.
+const EXAMPLE = {
+  secret: 'qs_example_not_a_real_secret',
+  timestamp: '1798500000000',
+  nonce: 'abcdefghijklmnop1234',
+  body: '{"version":"1.0.0","category":"backup","name":"Daily backup","passed":42,"failed":0,"skipped":0}',
+  signature: 'v1=ebd4049b9817931599e470b79606fa43af9b7fbd88cb2339c6ef96447fef24cb',
+};
+function selfTest() {
+  return body({ name: 'Daily backup', passed: 42, failed: 0 }) === EXAMPLE.body && sign(EXAMPLE.secret, EXAMPLE.timestamp, EXAMPLE.nonce, Buffer.from(EXAMPLE.body, 'utf8')) === EXAMPLE.signature;
+}
+
+// Compares a value the owner pastes on the Backups page with the setting
+// this server is using: answers only match / no match. Neither value is
+// shown, stored or logged. Compared as SHA-256 digests in constant time.
+function matches(name, pasted) {
+  if (!NAMES.includes(name)) return false;
+  const a = crypto.createHash('sha256').update(setting(name)).digest();
+  const b = crypto.createHash('sha256').update(String(pasted || '').trim()).digest();
+  return Boolean(setting(name)) && crypto.timingSafeEqual(a, b);
+}
+
+module.exports = { send, body, sign, configured, readable, untidy, setting, target, selfTest, matches, PATH };

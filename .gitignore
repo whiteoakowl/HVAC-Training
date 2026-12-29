@@ -6,3 +6,4 @@ uploads/photos/*
 !uploads/photos/.gitkeep
 *.log
 .env
+build-info.json

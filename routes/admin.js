@@ -102,6 +102,14 @@ const backupStore = require('../utils/backup-store');
 const OWNER = requirePermission('system.admin');
 const WEB_BUDGET_MS = 4000; // Netlify cuts page requests off at 10 seconds; leave room for one step
 
+function buildInfo() {
+  try {
+    return JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'build-info.json'), 'utf8'));
+  } catch (err) {
+    return null;
+  }
+}
+
 router.get('/backups', OWNER, async (req, res) => {
   const origin = backupStore.publicOrigin();
   if (origin) res.set('Content-Security-Policy', res.get('Content-Security-Policy').replace("connect-src 'self'", `connect-src 'self' ${origin}`));
@@ -116,6 +124,9 @@ router.get('/backups', OWNER, async (req, res) => {
     reportTarget: require('../utils/bcc-report').target(),
     reportSettings: require('../utils/bcc-report').readable(),
     reportUntidy: require('../utils/bcc-report').untidy(),
+    signingOk: require('../utils/bcc-report').selfTest(),
+    build: buildInfo(),
+    compare: req.query.compare ? String(req.query.compare).slice(0, 200) : null,
     active: rows.find((r) => ['running', 'checking'].includes(r.status)) || null,
     newest: rows.find((r) => r.kind === 'backup' && r.status === 'passed' && !r.deleted_at) || null,
   });
@@ -142,6 +153,19 @@ router.post('/backups/continue', OWNER, action(async (req, res) => {
   await backup.tick({ budgetMs: WEB_BUDGET_MS, autoStart: false });
   flash(res, '/admin/backups', 'notice', 'Worked on it for a few seconds.');
 }, '/admin/backups'));
+
+// "Is the live server using the values in my Command Center?" The owner
+// pastes them into this form; the answer is only match / no match. The
+// pasted values are not stored, logged or echoed back.
+router.post('/backups/check-settings', OWNER, async (req, res) => {
+  const bcc = require('../utils/bcc-report');
+  const out = [];
+  for (const [field, name] of [['key_id', 'BCC_QUALITY_KEY_ID'], ['secret', 'BCC_QUALITY_SECRET']]) {
+    if (typeof req.body[field] === 'string' && req.body[field].trim()) out.push(`${name}: ${bcc.matches(name, req.body[field]) ? 'MATCHES' : 'DOES NOT MATCH'}`);
+  }
+  await audit.log(req, 'backup.check_settings', 'backup', null, { checked: out.map((o) => o.split(':')[0]) });
+  res.redirect(303, `/admin/backups?compare=${encodeURIComponent(out.join(' | ') || 'Nothing was pasted.')}#settings-check`);
+});
 
 // One short step of the run in progress, asked for by the open Backups
 // page every few seconds. Answers with where the run is.

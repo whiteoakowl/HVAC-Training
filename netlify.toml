@@ -3,7 +3,7 @@
   # deploy stops and the live site stays on the last good version. The
   # tests use their own throwaway SQLite database (test/helpers.js clears
   # the live database settings first).
-  command = "npm test"
+  command = "node scripts/build-info.js && npm test"
   publish = "public"
   functions = "netlify/functions"
 
@@ -16,7 +16,7 @@
   node_bundler = "zisi"
   # db/migrations is loaded with a dynamic require, so list it explicitly.
   # public/css and public/js are read to build cache-busting ?v= URLs.
-  included_files = ["views/**", "db/schema.sql", "db/migrations/**", "public/css/**", "public/js/**"]
+  included_files = ["views/**", "db/schema.sql", "db/migrations/**", "public/css/**", "public/js/**", "build-info.json", "package.json"]
 
 # Static assets in public/ are served by the CDN; everything else goes to Express.
 [[redirects]]

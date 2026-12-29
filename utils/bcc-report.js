@@ -50,6 +50,22 @@ function untidy() {
   return NAMES.filter((n) => process.env[n] && process.env[n] !== process.env[n].trim());
 }
 
+// Copy-and-paste slips that are kept (the value is used as written) but
+// almost always mean the wrong value: a leading "=", the setting's own
+// name pasted in, or quotation marks around the value. Only the name of
+// the setting and the kind of slip are reported, never the value.
+function suspicious() {
+  const out = [];
+  for (const n of NAMES) {
+    const v = setting(n);
+    if (!v) continue;
+    if (v.startsWith('=')) out.push({ name: n, why: 'starts with "="' });
+    else if (v.toUpperCase().includes(n)) out.push({ name: n, why: 'contains its own name' });
+    else if (/^["'`].*["'`]$/.test(v)) out.push({ name: n, why: 'is wrapped in quotation marks' });
+  }
+  return out;
+}
+
 // The exact body: these fields in this order, nothing else. "failures"
 // only when something failed: up to 25 short reasons.
 function body({ name, passed, failed, failures = [] }) {
@@ -141,4 +157,4 @@ function matches(name, pasted) {
   return Boolean(setting(name)) && crypto.timingSafeEqual(a, b);
 }
 
-module.exports = { send, body, sign, configured, readable, untidy, setting, target, selfTest, matches, PATH };
+module.exports = { send, body, sign, configured, readable, untidy, suspicious, setting, target, selfTest, matches, PATH };

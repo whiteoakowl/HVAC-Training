@@ -124,6 +124,7 @@ router.get('/backups', OWNER, async (req, res) => {
     reportTarget: require('../utils/bcc-report').target(),
     reportSettings: require('../utils/bcc-report').readable(),
     reportUntidy: require('../utils/bcc-report').untidy(),
+    reportSuspicious: require('../utils/bcc-report').suspicious(),
     signingOk: require('../utils/bcc-report').selfTest(),
     build: buildInfo(),
     compare: req.query.compare ? String(req.query.compare).slice(0, 200) : null,

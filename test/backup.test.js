@@ -517,16 +517,22 @@ test('connection check: live version, signing self-test, and match / no match fo
   await owner.login('admin@hvactraining.test');
   let page = (await owner.get('/admin/backups')).text;
   assert.match(page, /Signing self-test on this server \(the Command Center's published example\): <strong>matches<\/strong>/);
-  assert.match(page, /not a Netlify build/);
 
+  // During a Netlify build the real build-info.json exists: keep it and
+  // put it back exactly as it was.
   const info = path.join(__dirname, '..', 'build-info.json');
-  fs.writeFileSync(info, JSON.stringify({ commit: 'abc1234', branch: 'some-branch', context: 'branch-deploy' }));
+  const real = fs.existsSync(info) ? fs.readFileSync(info) : null;
   try {
+    if (real) fs.unlinkSync(info);
+    page = (await owner.get('/admin/backups')).text;
+    assert.match(page, /not a Netlify build/);
+    fs.writeFileSync(info, JSON.stringify({ commit: 'abc1234', branch: 'some-branch', context: 'branch-deploy' }));
     page = (await owner.get('/admin/backups')).text;
     assert.match(page, /abc1234 from some-branch, deploy context branch-deploy/);
     assert.match(page, /this is not the production context/);
   } finally {
-    fs.unlinkSync(info);
+    if (real) fs.writeFileSync(info, real);
+    else if (fs.existsSync(info)) fs.unlinkSync(info);
   }
 
   const right = await owner.post('/admin/backups/check-settings', { key_id: ` ${BCC_KEY} `, secret: BCC_SECRET });
@@ -541,4 +547,30 @@ test('connection check: live version, signing self-test, and match / no match fo
   const gm = new Client(ctx.base);
   await gm.login('gm@hvacdemo.test');
   assert.strictEqual((await gm.post('/admin/backups/check-settings', { key_id: BCC_KEY })).status, 403);
+});
+
+test('a setting that starts with "=" (or holds its own name or quotes) is flagged, value never shown', async () => {
+  const keepS = process.env.BCC_QUALITY_SECRET;
+  const keepK = process.env.BCC_QUALITY_KEY_ID;
+  const owner = new Client(ctx.base);
+  await owner.login('admin@hvactraining.test');
+  try {
+    process.env.BCC_QUALITY_SECRET = '=' + keepS;
+    process.env.BCC_QUALITY_KEY_ID = 'BCC_QUALITY_KEY_ID=' + keepK;
+    let page = (await owner.get('/admin/backups')).text;
+    assert.match(page, /<strong>BCC_QUALITY_SECRET<\/strong> starts with &#34;=&#34;/);
+    assert.match(page, /<strong>BCC_QUALITY_KEY_ID<\/strong> contains its own name/);
+    assert.ok(!page.includes(keepS) && !page.includes(keepK), 'values not shown');
+    const r = await require('../utils/bcc-report').send({ name: 'Daily backup', passed: 1, failed: 0 }, { waitMs: 10 });
+    assert.strictEqual(r.status, 401, 'a stray "=" really does cause 401');
+    process.env.BCC_QUALITY_SECRET = `"${keepS}"`;
+    process.env.BCC_QUALITY_KEY_ID = keepK;
+    page = (await owner.get('/admin/backups')).text;
+    assert.match(page, /<strong>BCC_QUALITY_SECRET<\/strong> is wrapped in quotation marks/);
+  } finally {
+    process.env.BCC_QUALITY_SECRET = keepS;
+    process.env.BCC_QUALITY_KEY_ID = keepK;
+  }
+  const page = (await owner.get('/admin/backups')).text;
+  assert.doesNotMatch(page, /copy-and-paste slip/, 'no warning when the values are clean');
 });
